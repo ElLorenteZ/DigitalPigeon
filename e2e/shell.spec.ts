@@ -104,6 +104,8 @@ test('a call opened from History takes the place of the request, and Back to the
     .click();
   await expect(window.getByTestId('call-panel')).toBeVisible();
   await expect(window.getByLabel('URL')).toBeHidden();
+  // The way back is on screen, not scrolled above it by the scroll that brings the call into view.
+  await expect(button('Back to the request')).toBeInViewport();
 
   await button('Back to the request').click();
   await expect(window.getByTestId('call-panel')).toBeHidden();

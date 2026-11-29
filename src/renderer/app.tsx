@@ -1337,7 +1337,12 @@ export function App() {
               onClear={clearSearch}
             />
           ) : null}
-          <div className="call-view" hidden={view !== 'call'}>
+          {/* The scroll on open targets the whole view, so the way back stays on screen above the call. */}
+          <div
+            ref={openedRegion}
+            className="call-view"
+            hidden={view !== 'call'}
+          >
             <button
               type="button"
               className="back"
@@ -1348,7 +1353,7 @@ export function App() {
                 ? 'Back to the results'
                 : 'Back to the request'}
             </button>
-            <div ref={openedRegion}>
+            <div>
               {openError ? (
                 <p data-testid="open-error" className="error">
                   Could not open the call: {openError}

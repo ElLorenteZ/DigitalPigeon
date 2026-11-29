@@ -404,6 +404,9 @@ pre {
 .history-row .meta {
   color: var(--faint);
   font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .history-row .result {
@@ -615,10 +618,13 @@ textarea {
   overflow: hidden;
 }
 
+/* The name row sits above the URL bar; without a margin the two boxes touch. */
 .saved-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+  margin-bottom: 12px;
 }
 
 .saved-bar input {
@@ -751,6 +757,12 @@ textarea {
   background: #60a5fa1f;
 }
 
+.status-pill,
+.response-header .meta,
+.recorded-chip {
+  white-space: nowrap;
+}
+
 .recorded-chip {
   background: var(--accent-soft);
   color: var(--accent);
@@ -793,12 +805,13 @@ textarea {
 /* Pretty / Raw as the design's segment, right-aligned above the body. */
 .body-view {
   align-items: center;
-  gap: 2px;
+  gap: 4px;
   margin: 0 0 8px;
 }
 
 .body-view [data-testid$='-view'] {
   flex: 1;
+  padding-right: 8px;
   color: var(--faint);
   font-size: 11px;
 }
@@ -960,8 +973,10 @@ textarea {
 
 .column-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
+  gap: 4px 12px;
   border-bottom: 1px solid var(--border);
   margin: 0 -16px 12px;
   padding: 14px 16px;
@@ -988,8 +1003,9 @@ textarea {
 }
 
 .call-column .response-header {
-  gap: 10px;
-  margin-bottom: 4px;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  margin-bottom: 8px;
 }
 
 .environments-error {
@@ -1101,12 +1117,14 @@ textarea {
 
 .row-delete {
   position: absolute;
-  top: 6px;
-  right: 4px;
-  min-height: 20px;
-  width: 20px;
+  top: 50%;
+  right: 6px;
+  transform: translateY(-50%);
+  min-height: 24px;
+  width: 24px;
   padding: 0;
   border: none;
+  border-radius: 6px;
   background: transparent;
   color: var(--faint);
   opacity: 0;
@@ -1119,6 +1137,13 @@ textarea {
 
 .row-delete:hover {
   color: var(--err);
+  background: #f871711f;
+}
+
+/* A gutter on the right of every row for its × (a call) or chevron (a group), so neither sits on the status code. */
+.history-list li[data-state] > .history-row,
+.request-group > .history-row {
+  padding-right: 36px;
 }
 
 .chip-group {
@@ -1653,17 +1678,36 @@ button.link {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 0 6px 6px;
+  padding: 0 6px 10px;
 }
 
 .history-controls .segment {
   margin-bottom: 0;
+  background: var(--bg);
+}
+
+.history-controls .strip-toggle {
+  min-height: 30px;
+  padding: 0 12px;
+}
+
+.request-group > .history-row {
+  position: relative;
+}
+
+.group-chevron {
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  transform: translateY(-50%);
+  color: var(--faint);
+  font-size: 12px;
 }
 
 .group-calls {
   list-style: none;
-  margin: 0 0 6px 14px;
-  padding: 0 0 0 8px;
+  margin: 4px 0 8px 16px;
+  padding: 0 0 0 6px;
   border-left: 1px solid var(--border);
 }
 

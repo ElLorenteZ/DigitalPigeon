@@ -3704,16 +3704,19 @@ function HistoryList({
                     <span className="path">{g.path}</span>
                     <span className="meta">
                       {callCount} · {g.latest.send.sentAt.toLocaleTimeString()}
-                      {auth}
                     </span>
+                    {/* The auth on a line of its own, so a long value is cut short rather than wrapped. */}
+                    {splitByAuth ? (
+                      <span className="meta">{authLabel(g.auth)}</span>
+                    ) : null}
                   </span>
                   <span className="result">
                     <span className={`code ${outcomeClass(g.latest)}`}>
                       {codeText(g.latest)}
                     </span>
-                    <span className="duration" aria-hidden="true">
-                      {expanded ? '▾' : '▸'}
-                    </span>
+                  </span>
+                  <span className="group-chevron" aria-hidden="true">
+                    {expanded ? '▾' : '▸'}
                   </span>
                 </button>
                 {expanded && expandedError ? (

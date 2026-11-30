@@ -28,3 +28,11 @@ Plain `npm start` fails with "Port 4380 is in use" while the container runs; sto
 
 For development and tests, `docker compose up -d mongo` starts only the database. The commands
 are listed in `AGENTS.md`.
+
+## Publish the image
+
+The workflow **Publish Docker image** (Actions → Run workflow) builds a branch and pushes
+`lorentez/digitalpigeon:<tag>` for linux/amd64 and linux/arm64. Inputs: `tag` and `branch`.
+It needs the repository secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` (a Docker Hub
+access token with Read & Write scope). The image holds no secrets; pass the Mongo credentials
+and `DP_TOKEN` when running it.

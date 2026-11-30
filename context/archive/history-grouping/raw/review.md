@@ -3,7 +3,7 @@ change_id: history-grouping
 produced-by: lz-review
 verdict: merge-with-fixes
 created: 2026-11-23
-updated: 2026-11-23
+updated: 2026-11-30
 reviewed: land-slices-7-12 @ 2a44ef1 → history-grouping working tree (commit a43ff5f + uncommitted Phases 3 and 5); 5 phases
 delegated-to: nothing — general correctness is UNREVIEWED
 ---
@@ -57,8 +57,10 @@ General correctness has NOT been reviewed. Run the host code reviewer (`/code-re
 - **Where:** `e2e/history-grouping.spec.ts` (whole file); `e2e/responses.spec.ts` (Split by auth scenario)
 - **Category:** drift / verification
 - **Finding:** The plan's expected output for Phases 3 and 5 includes "no CSP violation". `launchWithTestDatabase` records violations (`e2e/support.ts:106`), but only `smoke.spec.ts` and `body-safety.spec.ts` assert on them (`expectNoCspViolations`). A suite that is green under the production CSP does not show that nothing was blocked. The ledger does not record the omission.
-- **Disposition:** fix now
-- **Because:** Two lines: call `expectNoCspViolations(testApp.window)` in `afterAll` (or at the end of the scenarios) in both specs, and run them once.
+- **Disposition:** accept (changed from fix now, 2026-11-30)
+- **Because:** The author chose to close and archive the change with this open. It was not fixed: `history-grouping.spec.ts`
+  and `responses.spec.ts` still make no `expectNoCspViolations` call, so CSP absence in request mode remains unasserted.
+  The fix is unchanged: two lines and one run.
 
 ### F2 — Phase 5's done-when needs the author's look at request mode (T3.2)
 
@@ -66,8 +68,11 @@ General correctness has NOT been reviewed. Run the host code reviewer (`/code-re
 - **Where:** `context/changes/history-grouping/progress.md` (Phase 5 status)
 - **Category:** verification
 - **Finding:** Every automated criterion passes. The manual comparison against screen 01's sidebar has not happened. The ledger states this, and the phase is not marked done.
-- **Disposition:** fix now (the author's act)
-- **Because:** The plan makes it part of done. Screenshots: `/private/tmp/claude-501/-Users-lorentez-Developer-DigitalPigeon/4732e474-11c5-41c5-a080-962fe00a65a7/scratchpad/request-mode.png`, `/private/tmp/claude-501/-Users-lorentez-Developer-DigitalPigeon/4732e474-11c5-41c5-a080-962fe00a65a7/scratchpad/request-mode-split.png`. Two points to check there: the expand chevron is small, and the × sits close to the status code in expanded rows.
+- **Disposition:** accept (changed from fix now, 2026-11-30)
+- **Because:** The author chose to close with the comparison unrecorded. The two points named below were addressed after
+  the merge in `f391115` ("History and call view layout: room for ×, chevron and long values"): a right gutter for the
+  × and the chevron, and the chevron as its own element. No record states that the comparison against screen 01 took
+  place. Originally: the plan makes it part of done. Screenshots: `/private/tmp/claude-501/-Users-lorentez-Developer-DigitalPigeon/4732e474-11c5-41c5-a080-962fe00a65a7/scratchpad/request-mode.png`, `/private/tmp/claude-501/-Users-lorentez-Developer-DigitalPigeon/4732e474-11c5-41c5-a080-962fe00a65a7/scratchpad/request-mode-split.png`. Two points to check there: the expand chevron is small, and the × sits close to the status code in expanded rows.
 
 ### F3 — Phases 3 and 5 are uncommitted
 
@@ -75,7 +80,7 @@ General correctness has NOT been reviewed. Run the host code reviewer (`/code-re
 - **Where:** working tree: `app.tsx`, `index.css`, `e2e/support.ts`, `e2e/responses.spec.ts`, `e2e/history-grouping.spec.ts`, `progress.md`
 - **Category:** verification
 - **Finding:** PR #12's base branch plus `a43ff5f` hold Phases 1, 2 and 4 only. The verified Phase 3 and 5 work exists only in the working tree.
-- **Disposition:** fix now
+- **Disposition:** fix now — done: committed as `af7a187` and merged into main in `6cc8c9f`, without F1's check.
 - **Because:** Commit after F1, so the commit carries the CSP check.
 
 ### F4 — The Split-by-auth group scenario uses `/accounts`, not `/orders` as planned

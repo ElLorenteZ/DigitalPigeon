@@ -276,3 +276,25 @@ PASS for every automated criterion. Manual T3.2 look outstanding. Screenshots (t
 suite was run once request mode was the default (95 passed), which checks the same assumption under the real
 default. Decision — the T2.9 scenario dispatches its click at the bottom edge instead of using Playwright's click,
 because that click scrolls the target towards the middle and the scenario could not fail.
+
+## Phase 5 — History opens grouped by request; By day / By request and Split by auth toggle it and are remembered
+
+- **Executor:** lz-change close
+- **Status:** done — automated criteria only; the manual T3.2 look was accepted unrecorded
+- **Started:** 2026-11-22
+- **Finished:** 2026-11-30
+
+**Changed**
+- Nothing in this entry. The layout follow-up landed after the merge as `f391115` (outside this change's ledger).
+
+**Verification**
+
+The automated verification is the entry above: 8 passed three times, 95 passed for the full suite. No record of the
+manual comparison against screen 01 exists.
+
+PASS for the automated criteria. The manual part is not evidenced.
+
+**Drift:** decision — the done-when's manual T3.2 look was accepted without a record, at the author's request when
+closing (review F2, now `accept`). `f391115` addressed the two points the review named: the chevron size and the ×
+next to the status code.
+

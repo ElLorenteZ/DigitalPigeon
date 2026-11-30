@@ -1,11 +1,11 @@
 ---
 change_id: history-grouping
 title: Group history by request path, optionally split by the authorization sent
-status: planned
+status: closed
 ticket: null
 created: 2026-11-22
-updated: 2026-11-22
-closed: null
+updated: 2026-11-30
+closed: 2026-11-30
 produced-by: lz-change
 ---
 
@@ -50,3 +50,6 @@ Author's answers to the research questions (2026-11-22), verbatim:
 - Open for `lz-plan`, from `research.md` "Unanswered": one toggle or one per place; which `Cookie` header counts when
   a request has several; whether the History search's Authorization facet adopts the Cookie fallback; cost of the
   `$regex` scan at real history size.
+- Closed 2026-11-30: shipped, merged into main in `6cc8c9f` with `environment-aware-history`. Review merge-with-fixes.
+  F1 (no CSP assertion in `history-grouping.spec.ts` and `responses.spec.ts`) and F2 (the manual look at request mode)
+  are accepted unfixed at the author's request. The layout follow-up for F2's two points is `f391115`.

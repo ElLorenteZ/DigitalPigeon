@@ -1,0 +1,90 @@
+# Build the server image from a chosen branch and push it to Docker Hub as lorentez/digitalpigeon:<tag>.
+# Run from Actions → "Publish Docker image" → Run workflow. Needs repository secrets DOCKERHUB_USERNAME and
+# DOCKERHUB_TOKEN (a Docker Hub access token with Read & Write scope, not the account password).
+name: Publish Docker image
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Image tag, e.g. 0.0.1-alfa (pushed as lorentez/digitalpigeon:<tag>)'
+        required: true
+        type: string
+      branch:
+        description: 'Branch to build from'
+        required: true
+        default: main
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-publish-${{ inputs.tag }}
+  cancel-in-progress: false
+
+env:
+  IMAGE: lorentez/digitalpigeon
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      # Inputs go through env, never straight into a shell line, so a crafted tag or branch cannot inject commands.
+      - name: Validate inputs
+        env:
+          TAG: ${{ inputs.tag }}
+          BRANCH: ${{ inputs.branch }}
+        run: |
+          # Docker tag grammar: up to 128 chars of [A-Za-z0-9_.-], not starting with . or -
+          if ! [[ "$TAG" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]; then
+            echo "::error::Invalid tag '$TAG'. Use letters, digits, _ . - (max 128, not starting with . or -)."
+            exit 1
+          fi
+          if ! git check-ref-format --branch "$BRANCH" >/dev/null; then
+            echo "::error::Invalid branch name '$BRANCH'."
+            exit 1
+          fi
+
+      - name: Check out ${{ inputs.branch }}
+        uses: actions/checkout@v4
+        with:
+          ref: refs/heads/${{ inputs.branch }}
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ env.IMAGE }}:${{ inputs.tag }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ inputs.tag }}
+            org.opencontainers.image.ref.name=${{ inputs.branch }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Summary
+        env:
+          TAG: ${{ inputs.tag }}
+          BRANCH: ${{ inputs.branch }}
+        run: |
+          {
+            echo "Pushed \`$IMAGE:$TAG\` (linux/amd64, linux/arm64)"
+            echo "from branch \`$BRANCH\` at \`$(git rev-parse --short HEAD)\`"
+          } >> "$GITHUB_STEP_SUMMARY"

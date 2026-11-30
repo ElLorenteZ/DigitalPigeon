@@ -1,7 +1,10 @@
-# DigitalPigeon server image (ADR 0003). Built locally by `docker compose up -d --build`; never published.
+# DigitalPigeon server image (ADR 0003). Built locally by `docker compose up -d --build`, or published to Docker Hub
+# as lorentez/digitalpigeon:<tag> by .github/workflows/docker-publish.yml (linux/amd64 and linux/arm64).
 # Node is pinned to the patch AGENTS.md was verified on (v22.22.2).
 
-FROM node:22.22.2-alpine AS build
+# The build stage runs on the builder's own platform: dist/ is plain JS and CSS, the same for every target, so a
+# multi-platform build compiles once instead of under emulation.
+FROM --platform=$BUILDPLATFORM node:22.22.2-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci

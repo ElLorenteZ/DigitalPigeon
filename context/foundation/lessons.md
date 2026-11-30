@@ -1,7 +1,7 @@
 ---
 produced-by: lz-lessons
-updated: 2026-11-24
-standing-rules: 3
+updated: 2026-11-30
+standing-rules: 4
 ---
 
 # Lessons
@@ -57,18 +57,38 @@ demand and binds nothing.
 - **Rule:** A test or scenario recorded as verifying a mechanism (a guard, a refresh, a rule a fix added) is run once
   with that mechanism removed or reverted, and the ledger records the assertion that failed. A red run that fails
   before reaching the assertion (an element not found, a missing function) does not count. A plan's verification
-  names, for each such mechanism, what a user or caller observes differently without it.
+  names, for each such mechanism, what a user or caller observes differently without it. A verification command
+  in a plan (a `curl`, a script) that is recorded as showing a guard is a scenario under this rule.
 - **Because:** A test can reach its assertion by a path the broken code also takes. It then passes with the behaviour
   gone, reads as coverage, and the gap surfaces only when someone breaks the code on purpose.
 - **Incidents:** preview-replay-export (2026-11-06: `a replay sends the recorded list even when wire.ts would build
   another` passed with replay rebuilt through `wire.ts`, because the rebuild kept the typed value; found by mutation),
   history-status-filter (2026-11-24: the planned scenario "with 404 selected, a 200 send appears in the responses
   strip" passed without the refresh fix, because every completed send already bumps `dataVersion`; found in plan
-  review, and the replacement scenario was confirmed red with the old refresh key)
-- **Promoted:** 2026-11-24
+  review, and the replacement scenario was confirmed red with the old refresh key), containerized-application
+  (2026-11-30: plan.md's `localhost` refusal check `curl -b dp.jar http://localhost:…` returned 403 with the `Host`
+  check removed too, because curl does not send a cookie stored for `127.0.0.1` to `localhost` and the cookie check
+  refused it first; found during the build, and a command sending the cookie explicitly was added)
+- **Promoted:** 2026-11-24. Rule extended to plan verification commands 2026-11-30 after the third incident.
 - **Check:** For each mechanism `progress.md` claims a test covers, the entry holds a run with the mechanism removed
   and the failing assertion's expected/received lines. A red run that stopped on a missing element or function is
   not that run.
+
+### Update a test-strategy row's coverage cell in the change that adds the coverage
+
+- **Rule:** A change that adds or extends a test for a risk listed in `context/foundation/test-strategy.md` updates
+  that row's coverage cell in the same change, naming the file and what it now covers, and adds the frontmatter
+  `revised:` line.
+- **Because:** Plans, plan reviews and reviews read the row to decide what is covered. A row left behind reports
+  coverage missing that exists, or names less than exists, so the next change on that risk plans a test that is
+  already there or skips one it assumes is.
+- **Incidents:** history-search, environment-aware-history and history-status-filter (2026-11-24: T2.3 still read
+  "gap" after all three added integration coverage; found in history-status-filter's review, F4), containerized-application
+  (2026-11-30: the `/code-review` fixes added five `DP_TOKEN` character-set refusals and the e2e environment clearing,
+  and T1.9 still read "32+ characters"; found in the second lz-review pass, F4)
+- **Promoted:** 2026-11-30
+- **Check:** For each test file in the diff that a test-strategy row cites, or that covers a risk a row names, the row's
+  coverage cell names the file and the added cases, and the frontmatter has a `revised:` line for the change.
 
 ## Observation log
 
@@ -181,7 +201,9 @@ Three changes. `send-and-record`: a URL with a `#fragment` recorded a request th
 and a paging defect all e2e scenarios missed. Recurring, and not promoted: `/code-review` ran on all three, so a rule
 requiring it would have changed no outcome, and `lz-review` already names it. A pass after the last round of fixes did not
 run on this change, and no defect is known from that. If one appears, that is the incident for a rule requiring a pass on
-the final code. Whether it is a gate belongs to `test-strategy.md`.
+the final code. Whether it is a gate belongs to `test-strategy.md`. Fourth change, containerized-application
+(2026-11-30): `/code-review` found 9 after two lz-review-relevant passes, 4 fixed. The fixes again had no pass on the final
+code, and no defect is known from that.
 Source: `context/archive/request-bodies-and-storage/raw/review.md`, Code review findings.
 
 ### 2026-11-07 — A test helper's unbounded loop cost a red step
@@ -259,4 +281,22 @@ T2.3 ("a history filter or search returns the wrong set of calls") still reads "
 No defect followed. Plans and reviews that read the row see coverage missing that exists. Not a rule: the remedy is a
 `/lz-test-strategy` revision naming all three, and a change that adds coverage for a tier can note it in its review.
 Source: `context/archive/history-status-filter/raw/review.md` F4.
+Promoted to a standing rule 2026-11-30 after the second incident in containerized-application.
 
+### 2026-11-30 — Compose checks `${VAR:?}` guards for every service and every command
+
+containerized-application added `DP_TOKEN: ${DP_TOKEN:?…}` to the `app` service. Compose 2.39.2 interpolates the whole
+file for every command, including `docker compose up -d mongo`, `exec mongo` and `ps`, and including services whose
+profile is off. A `.env` without `DP_TOKEN` stopped the Mongo-only commands the integration tests depend on. Fixed with
+`${DP_TOKEN:-}` and plan revision 2. First occurrence. It may generalise to any required variable added to
+`docker-compose.yml`.
+Source: `context/archive/containerized-application/raw/progress.md` Phase 3 (defect drift); `review.md` Lessons candidates.
+
+### 2026-11-30 — A secret was checked by length alone, then carried in a URL and a cookie
+
+`DP_TOKEN` was accepted at 32+ characters of any kind. It travels in `?token=`, where `+` decodes to a space, and in
+Set-Cookie, where `;` or a space ends the value and non-ASCII throws. A token from `openssl rand -base64 32` would have
+locked the user out with a 403 and no message. `/code-review` found it, not the plan, the plan review or lz-review.
+Fixed by allowing only `A-Z a-z 0-9 _ -`, with five refusals shown red. First occurrence. It may generalise to any
+configured value the server places in a URL, a header or a cookie.
+Source: `context/archive/containerized-application/raw/progress.md` Phase 2 (code-review fixes); `review.md` F3/F5.

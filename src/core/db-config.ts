@@ -1,6 +1,7 @@
 // Where the app's MongoDB credentials come from (plan.md, Approach): the environment first, then
 // config.json in the app's user-data directory (src/server/main.ts, userDataDir), kept for credentials outside the
-// shell environment. DP_MONGO_DB overrides the database name so e2e can use a dp_test_* database.
+// shell environment. DP_MONGO_DB overrides the database name so e2e can use a dp_test_* database. DP_MONGO_HOST and
+// DP_MONGO_PORT override 127.0.0.1:27017 for either source, so the container reaches the `mongo` service by name.
 import { z } from 'zod';
 
 export interface DbConfig {
@@ -41,6 +42,19 @@ export function resolveDbConfig({
 }): ResolvedDbConfig {
   const database = (fallback?: string) =>
     env.DP_MONGO_DB || fallback || DEFAULT_DATABASE;
+  const host = env.DP_MONGO_HOST || HOST;
+  let port = PORT;
+  if (env.DP_MONGO_PORT) {
+    port = /^\d+$/.test(env.DP_MONGO_PORT) ? Number(env.DP_MONGO_PORT) : 0;
+    if (port < 1 || port > 65535) {
+      return {
+        kind: 'not-configured',
+        path: configPath,
+        reason: 'invalid',
+        detail: `DP_MONGO_PORT must be a whole number from 1 to 65535, not "${env.DP_MONGO_PORT}"`,
+      };
+    }
+  }
 
   if (env.MONGO_ROOT_USER && env.MONGO_ROOT_PASSWORD) {
     return {
@@ -50,8 +64,8 @@ export function resolveDbConfig({
         user: env.MONGO_ROOT_USER,
         password: env.MONGO_ROOT_PASSWORD,
         database: database(),
-        host: HOST,
-        port: PORT,
+        host,
+        port,
       },
     };
   }
@@ -82,8 +96,8 @@ export function resolveDbConfig({
       user: parsed.user,
       password: parsed.password,
       database: database(parsed.database),
-      host: HOST,
-      port: PORT,
+      host,
+      port,
     },
   };
 }

@@ -1,6 +1,8 @@
-// The local server in front of the operations (plan.md, phase 2; ADR 0002). Bound to 127.0.0.1. Every request must
-// carry the server's own Host (stops DNS rebinding). The browser gets a per-port HttpOnly cookie once, from the token
-// URL that `npm start` opens; every later request must carry it. A request carrying another Origin is refused
+// The local server in front of the operations (ADR 0003). Binds 127.0.0.1 by default; `ServerOptions.host` changes the
+// bind (0.0.0.0 in the container, published only on the host's 127.0.0.1). Host and Origin stay 127.0.0.1:<port>
+// whatever the bind. Every request must carry the server's own Host (stops DNS rebinding). The browser gets a per-port
+// HttpOnly cookie once, from the token URL (opened by `npm start`, or the container bookmark); every later request
+// must carry it. A request carrying another Origin is refused
 // everywhere; operations are POST /api/<channel> and must carry the server's own Origin (CSRF). Anything refused is refused before a handler runs, so nothing is sent or
 // recorded. Values cross as tagged JSON (src/shared/wire-codec.ts).
 import { timingSafeEqual } from 'node:crypto';
@@ -25,10 +27,15 @@ export const CSP =
 export interface ServerOptions {
   db: () => Db | undefined;
   dbStatus: () => DbStatusView;
-  /** The per-launch token. */
+  /** The per-launch token, or DP_TOKEN (ADR 0003). */
   token: string;
   /** 0 picks a free port. */
   port: number;
+  /**
+   * The interface to listen on, default 127.0.0.1. The container sets 0.0.0.0 and publishes only 127.0.0.1:<p>:<p>
+   * (ADR 0003). Host and Origin are still checked against 127.0.0.1, the address the browser uses.
+   */
+  host?: string;
   /** The built UI. Without it, only the token exchange and the operations are served. */
   staticDir?: string;
   /**
@@ -44,6 +51,8 @@ export interface ServerOptions {
 
 export interface PigeonServer {
   port: number;
+  /** The address listened on. */
+  address: string;
   close: () => Promise<void>;
 }
 
@@ -196,15 +205,17 @@ export async function createServer(
   // A port already in use rejects here, so `npm start` can say so instead of crashing on an unhandled 'error'.
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
-    server.listen(options.port, '127.0.0.1', () => {
+    server.listen(options.port, options.host ?? '127.0.0.1', () => {
       server.off('error', reject);
       resolve();
     });
   });
-  port = (server.address() as AddressInfo).port;
+  const bound = server.address() as AddressInfo;
+  port = bound.port;
 
   return {
     port,
+    address: bound.address,
     close: () =>
       new Promise((resolve) => {
         server.closeAllConnections();

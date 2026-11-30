@@ -1,11 +1,11 @@
 ---
 adr: 0002
 title: The app is a local web app served from 127.0.0.1
-status: accepted
+status: superseded
 date: 2026-11-11
 deciders: author
 supersedes: null
-superseded-by: null
+superseded-by: 0003
 source: conversation (2026-11-11); tech-stack.md; infrastructure.md; prd.md; roadmap.md slice 5b
 produced-by: lz-adr
 ---

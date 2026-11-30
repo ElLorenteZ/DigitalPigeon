@@ -17,6 +17,27 @@ services:
     volumes:
       - digital-pigeon-mongo:/data/db
 
+  # The DigitalPigeon server (ADR 0003). Open http://127.0.0.1:4380/?token=<DP_TOKEN> (bookmark it).
+  # - Published on 127.0.0.1 only, with host port == container port: the server checks Host and Origin against
+  #   127.0.0.1:<its own port>, so `5000:4380` refuses every request and `4380:4380` exposes stored credentials.
+  # - It cannot reach APIs on this machine's 127.0.0.1/localhost; run `DP_PORT=4381 npm start` on the host for those.
+  app:
+    build: .
+    image: digital-pigeon:0.0.1-alfa
+    restart: unless-stopped
+    depends_on:
+      - mongo
+    ports:
+      - '127.0.0.1:4380:4380'
+    environment:
+      DP_MONGO_HOST: mongo
+      DP_MONGO_PORT: '27017'
+      MONGO_ROOT_USER: ${MONGO_ROOT_USER:?set MONGO_ROOT_USER in .env}
+      MONGO_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?set MONGO_ROOT_PASSWORD in .env}
+      # No `:?` guard: Compose checks guards for every command, so a missing DP_TOKEN would also stop
+      # `docker compose up -d mongo`. Unset, the app uses a random token and prints its URL in `docker compose logs app`.
+      DP_TOKEN: ${DP_TOKEN:-}
+
 volumes:
   digital-pigeon-mongo:
     name: digital-pigeon-mongo

@@ -1,7 +1,7 @@
 {
   "name": "digital-pigeon",
   "productName": "DigitalPigeon",
-  "version": "1.0.0",
+  "version": "0.0.1-alfa",
   "private": true,
   "description": "Local HTTP client with an immutable call history",
   "keywords": [],

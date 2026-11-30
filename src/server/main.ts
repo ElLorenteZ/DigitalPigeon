@@ -1,12 +1,16 @@
-// `npm start` / `npm run dev`: the local server (plan.md, phase 3; ADR 0002). Resolves the database credentials as
-// the desktop build did, connects with the same retry, generates a per-launch token, serves the UI on 127.0.0.1 and
-// opens Chrome at the token URL, which the server exchanges for an HttpOnly cookie.
+// `npm start` / `npm run dev` / the container: the local server (ADR 0003). Resolves the database credentials as
+// the desktop build did, connects with the same retry, uses `DP_TOKEN` or a random per-launch token, serves the UI
+// on `DP_BIND_HOST` (default 127.0.0.1) and opens Chrome at the token URL (unless DP_OPEN_BROWSER=0), which the
+// server exchanges for an HttpOnly cookie.
 //
 // Environment:
 //   DP_PORT          port (default 4380; 0 picks a free one)
 //   DP_OPEN_BROWSER  "0" to only print the URL (e2e)
 //   DP_DEV           "1" to serve the UI through Vite in middleware mode instead of the built files
+//   DP_BIND_HOST     interface to listen on (default 127.0.0.1); the container sets 0.0.0.0 (ADR 0003)
+//   DP_TOKEN         fixed token of 32+ characters instead of a random one per launch; never printed (ADR 0003)
 //   DP_MONGO_DB, MONGO_ROOT_USER, MONGO_ROOT_PASSWORD — as before (src/core/db-config.ts)
+//   DP_MONGO_HOST, DP_MONGO_PORT — MongoDB address (default 127.0.0.1:27017; src/core/db-config.ts)
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -21,6 +25,7 @@ import {
 } from '../core/db-config';
 import { createDbConnection } from '../core/db-connection';
 import { type ServerOptions, createServer } from './http';
+import { resolveToken } from './token';
 
 const DEFAULT_PORT = 4380;
 const APP_NAME = 'DigitalPigeon';
@@ -42,7 +47,11 @@ function userDataDir(): string {
   );
 }
 
-function openInChrome(url: string): void {
+function openInChrome(url: string, fixed: boolean): void {
+  // With DP_TOKEN the printed URL leaves the token out, so the hint says where it goes.
+  const hint = fixed
+    ? 'Open the URL above yourself, adding ?token=<DP_TOKEN>.'
+    : 'Open the URL above yourself.';
   const [command, args] =
     process.platform === 'darwin'
       ? ['open', ['-a', 'Google Chrome', url]]
@@ -51,9 +60,7 @@ function openInChrome(url: string): void {
         : ['google-chrome', [url]];
   execFile(command, args, (error) => {
     if (error) {
-      console.error(
-        `Could not open Chrome (${error.message}). Open the URL above yourself.`,
-      );
+      console.error(`Could not open Chrome (${error.message}). ${hint}`);
     }
   });
 }
@@ -71,6 +78,10 @@ async function devMiddleware(): Promise<ServerOptions['devMiddleware']> {
 }
 
 async function main(): Promise<void> {
+  // First, before any connection starts: an invalid DP_TOKEN fails the launch with nothing begun.
+  const { token, fixed } = resolveToken(process.env, () =>
+    randomBytes(32).toString('hex'),
+  );
   const configPath = path.join(userDataDir(), 'config.json');
   const resolved = resolveDbConfig({
     env: process.env,
@@ -91,10 +102,10 @@ async function main(): Promise<void> {
 
   const dev = process.env.DP_DEV === '1';
   const here = path.dirname(fileURLToPath(import.meta.url));
-  const token = randomBytes(32).toString('hex');
   const server = await createServer({
     token,
     port: Number(process.env.DP_PORT ?? DEFAULT_PORT),
+    host: process.env.DP_BIND_HOST || undefined,
     db: () =>
       resolved.kind === 'configured'
         ? connection.client()?.db(resolved.config.database)
@@ -117,9 +128,13 @@ async function main(): Promise<void> {
   });
 
   const url = `http://127.0.0.1:${server.port}/?token=${token}`;
-  // One line, so e2e can read it from stdout.
-  console.log(`DigitalPigeon listening: ${url}`);
-  if (process.env.DP_OPEN_BROWSER !== '0') openInChrome(url);
+  // One line, so e2e can read it from stdout. A token from DP_TOKEN is a stored secret and stays out of the log.
+  console.log(
+    `DigitalPigeon listening: ${
+      fixed ? `http://127.0.0.1:${server.port}/ (token from DP_TOKEN)` : url
+    }`,
+  );
+  if (process.env.DP_OPEN_BROWSER !== '0') openInChrome(url, fixed);
 
   const stop = () => {
     connection.stop();

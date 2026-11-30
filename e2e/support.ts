@@ -92,7 +92,18 @@ export async function launchWithTestDatabase({
 }: { historyGrouping?: HistoryGroupingSeed } = {}): Promise<TestApp> {
   const db = createE2eDatabase();
   const server = spawn('node', ['dist/server/main.mjs'], {
-    env: { ...process.env, ...db.env, DP_PORT: '0', DP_OPEN_BROWSER: '0' },
+    // The container's variables are cleared: a DP_TOKEN left in the shell would keep the token out of the line
+    // tokenUrl() reads, and DP_BIND_HOST / DP_MONGO_HOST / DP_MONGO_PORT would move the server or the database.
+    env: {
+      ...process.env,
+      DP_TOKEN: undefined,
+      DP_BIND_HOST: undefined,
+      DP_MONGO_HOST: undefined,
+      DP_MONGO_PORT: undefined,
+      ...db.env,
+      DP_PORT: '0',
+      DP_OPEN_BROWSER: '0',
+    },
     stdio: ['ignore', 'pipe', 'inherit'],
   });
   let browser: Browser | undefined;

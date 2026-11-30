@@ -472,36 +472,78 @@ describe('operations over HTTP', () => {
   });
 });
 
-describe('refusals: nothing is sent or recorded', () => {
-  const send = () => encode(sendInput('refused'));
+// Every way an operation is refused (T1.9). Run against the default server and, below, against one bound to 0.0.0.0.
+const refusalCases: [string, Options][] = [
+  ['no cookie', { cookie: null }],
+  ['a wrong cookie', { cookie: '' }],
+  ['the cookie under another port’s name', { cookie: '' }],
+  ['a foreign Host (DNS rebinding)', { host: 'evil.test:PORT' }],
+  ['localhost instead of 127.0.0.1 as Host', { host: 'localhost:PORT' }],
+  ['a foreign Origin', { origin: 'http://evil.test' }],
+  ['no Origin', { origin: null }],
+  ['an Origin on another port', { origin: 'http://127.0.0.1:1' }],
+];
 
-  test.each<[string, Options]>([
-    ['no cookie', { cookie: null }],
-    ['a wrong cookie', { cookie: '' }],
-    ['the cookie under another port’s name', { cookie: '' }],
-    ['a foreign Host (DNS rebinding)', { host: 'evil.test:PORT' }],
-    ['localhost instead of 127.0.0.1 as Host', { host: 'localhost:PORT' }],
-    ['a foreign Origin', { origin: 'http://evil.test' }],
-    ['no Origin', { origin: null }],
-    ['an Origin on another port', { origin: 'http://127.0.0.1:1' }],
-  ])('%s → 403', async (name, options) => {
-    const resolved: Options = { ...options };
-    if (resolved.host)
-      resolved.host = resolved.host.replace('PORT', String(server.port));
-    if (name === 'a wrong cookie')
-      resolved.cookie = `dp_${server.port}=${'0'.repeat(64)}`;
-    if (name === 'the cookie under another port’s name') {
-      resolved.cookie = cookie.replace(`dp_${server.port}=`, 'dp_1=');
-    }
-    const reply = await raw('/api/send', {
-      method: 'POST',
-      cookie,
-      ...resolved,
-      body: send(),
-    });
-    expect(reply.status).toBe(403);
-    await nothingSentOrRecorded();
+async function expectRefused(name: string, options: Options): Promise<void> {
+  const resolved: Options = { ...options };
+  if (resolved.host)
+    resolved.host = resolved.host.replace('PORT', String(server.port));
+  if (name === 'a wrong cookie')
+    resolved.cookie = `dp_${server.port}=${'0'.repeat(64)}`;
+  if (name === 'the cookie under another port’s name') {
+    resolved.cookie = cookie.replace(`dp_${server.port}=`, 'dp_1=');
+  }
+  const reply = await raw('/api/send', {
+    method: 'POST',
+    cookie,
+    ...resolved,
+    body: encode(sendInput('refused')),
   });
+  expect(reply.status).toBe(403);
+  await nothingSentOrRecorded();
+}
+
+// The container binds 0.0.0.0 and is published only as 127.0.0.1:<p>:<p> (ADR 0003). The browser address stays
+// 127.0.0.1:<port>, so Host and Origin must still be checked against 127.0.0.1, whatever the bind address.
+describe('a server bound to 0.0.0.0 (the container)', () => {
+  let saved: { server: PigeonServer; cookie: string };
+
+  beforeAll(async () => {
+    saved = { server, cookie };
+    server = await createServer({
+      db: () => testDb.db,
+      dbStatus: () => ({ status: 'up', configPath: '' }),
+      token: TOKEN,
+      port: 0,
+      host: '0.0.0.0',
+    });
+    cookie = await login();
+  });
+
+  afterAll(async () => {
+    await server.close();
+    ({ server, cookie } = saved);
+  });
+
+  test('listens on 0.0.0.0', () => {
+    expect(server.address).toBe('0.0.0.0');
+  });
+
+  test('the token exchange and an operation succeed through 127.0.0.1', async () => {
+    expect(cookie).toMatch(new RegExp(`^dp_${server.port}=${TOKEN}$`));
+    const reply = await api(channels.listCalls);
+    expect(reply.status, reply.body.toString()).toBe(200);
+  });
+
+  test.each(refusalCases)('%s → 403', expectRefused);
+});
+
+describe('refusals: nothing is sent or recorded', () => {
+  test('the default server listens on 127.0.0.1 only', () => {
+    expect(server.address).toBe('127.0.0.1');
+  });
+
+  test.each(refusalCases)('%s → 403', expectRefused);
 
   test('a cookie planted under the same name before the real one does not lock the UI out', async () => {
     const reply = await raw('/api/list-calls', {

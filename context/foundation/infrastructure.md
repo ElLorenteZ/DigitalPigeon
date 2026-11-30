@@ -1,7 +1,7 @@
 ---
 produced-by: lz-infra
-updated: 2026-11-11
-platform: Local web app — a Node.js server on 127.0.0.1 on the author's personal machine, used in the browser; MongoDB in Docker Compose on the same machine
+updated: 2026-11-30
+platform: Local web app — a Node.js server reachable only through 127.0.0.1 on the author's personal machine, run from a local Docker image or built from source, used in the browser; MongoDB in Docker Compose on the same machine
 ---
 
 # Infrastructure
@@ -11,6 +11,12 @@ DigitalPigeon runs on the author's personal machine, where the author has admin 
 web app: a Node.js server built from source, bound to `127.0.0.1`, serves the UI to the author's
 browser. MongoDB runs on the same machine in a Docker Compose service that is reachable only from
 localhost. Nothing is published, nothing is hosted, and nothing is signed.
+
+Revised 2026-11-30 (`decisions/0003-the-app-is-reachable-only-through-127-0-0-1-on-the-host-or-in-a-container.md`, change
+`containerized-application`): the server also runs as the `app` service in the same Compose file, from a locally built
+image `digital-pigeon:0.0.1-alfa`, so daily use needs no Node on the host. Inside the container it binds `0.0.0.0` and is
+published only as `127.0.0.1:4380:4380`. It logs in with `DP_TOKEN` from `.env`. A container cannot reach APIs on the
+machine's own `127.0.0.1`/`localhost`, so the host server (`DP_PORT=4381 npm start`) stays the path for those.
 
 Revised 2026-11-11 (`decisions/0002-the-app-is-a-local-web-app-served-from-127-0-0-1.md`): the app was an unsigned local Electron
 package. The rows below that describe the Electron package are kept and marked as replaced.
@@ -34,7 +40,8 @@ that app yet. For now local install only so budget is 0").
 ### Distribution
 | Option | Cost (2026-11) | Fits constraints | Exit cost | Verdict |
 |---|---|---|---|---|
-| **Local server built from source on the personal machine, opened in the browser** | $0 | Yes, on the personal machine | None | **Chosen** (ADR 0002). Daily use runs the built bundle: `npm start` builds, serves on `127.0.0.1:4380` (`DP_PORT`) and opens Chrome at the per-launch token URL. `npm run dev` is the development loop. |
+| **Local server in a Docker container (Compose `app` service, image built locally), opened in the browser** | $0 (Docker Desktop already licensed) | Yes. No Node on the host. Cannot reach APIs on the host's `127.0.0.1` | None: the host path still works | **Chosen for daily use** (ADR 0003). `docker compose up -d --build` starts Mongo and the app on `127.0.0.1:4380`, and the bookmark `http://127.0.0.1:4380/?token=<DP_TOKEN>` logs in. Not published to a registry. |
+| **Local server built from source on the personal machine, opened in the browser** | $0 | Yes, on the personal machine | None | **Chosen** (ADR 0002; kept by ADR 0003 for targets on the host's `127.0.0.1`/`localhost`, run as `DP_PORT=4381 npm start` while the container holds 4380). Daily use runs the built bundle: `npm start` builds, serves on `127.0.0.1:4380` (`DP_PORT`) and opens Chrome at the per-launch token URL. `npm run dev` is the development loop. |
 | Unsigned local package (Electron Forge `make` on the personal machine, installed locally) | $0 | Yes, on the personal machine | None | Chosen 2026-11-02; replaced 2026-11-11 by ADR 0002 |
 | Hosted web app (server in the cloud) | Hosting cost, plus accounts | Breaks "data stays local", the $0 budget and the no-accounts non-goal; cannot reach `localhost` or VPN-only APIs | Medium | Rejected (ADR 0002) |
 | Signed builds published to GitHub Releases from CI | Apple Developer ID ~$99/yr, plus a Windows signing certificate (~$120–$300+/yr) | Breaks the $0 budget and the "no publishing" constraint | Low | Applied to the Electron package. No longer applicable: a local server has no installer to sign |
@@ -61,7 +68,7 @@ that app yet. For now local install only so budget is 0").
 | Risk | Trigger | Impact | Mitigation | Accepted? |
 |---|---|---|---|---|
 | MongoDB reachable from the network | Publishing the port as `27017:27017` binds to all interfaces. The official image runs without authentication unless root credentials are set. | Anyone on the same network can read every stored token and response | Bind to `127.0.0.1:27017`. Set root credentials through the Compose environment, from an untracked `.env`. | Mitigated |
-| App server reachable from other machines or other origins | The server bound to `0.0.0.0`; a malicious page in any browser on the machine calling it (cross-site request, DNS rebinding) | A remote party or a web page sends requests through the app, or reads every stored token and response | Bind to `127.0.0.1`. Every endpoint requires a per-launch token and the server's own `Host` and `Origin`. No CORS headers admitting another origin (ADR 0002). | Mitigated (from slice 5b) |
+| App server reachable from other machines or other origins | The server bound to `0.0.0.0`; a malicious page in any browser on the machine calling it (cross-site request, DNS rebinding) | A remote party or a web page sends requests through the app, or reads every stored token and response | Bind to `127.0.0.1` on the host. In the container, bind `0.0.0.0` and publish only `127.0.0.1:4380:4380` (ADR 0003). Every endpoint requires the token (random per launch, or `DP_TOKEN`) and the server's own `Host` and `Origin`. No CORS headers admitting another origin. | Mitigated (from slice 5b; container from 2026-11-30) |
 | History lost with the Docker volume | `docker compose down -v`, a Docker Desktop reset, or a reinstall | All call history lost | Named volume. Document a `mongodump` backup command. No automatic backup. | Yes (accepted; manual backup only) |
 | Work-laptop use not possible | IT does not approve Node.js or Docker, or does not allow a local server | DigitalPigeon is usable only on the personal machine | None now. The IT approval process is an open question (PRD A6, revised for ADR 0002). | Yes (deferred by the author) |
 | Docker not running when the app starts | Docker Desktop is not started after a reboot | No call can be recorded | App behaviour is the PRD open question. Enable Docker Desktop's "start at login" setting on the personal machine. | Monitored |

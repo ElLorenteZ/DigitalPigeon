@@ -50,7 +50,7 @@ export default async function setup(project: TestProject): Promise<void> {
   } catch (cause) {
     await client.close();
     fail(
-      'MongoDB is not reachable on 127.0.0.1:27017. Start it with `docker compose up -d` ' +
+      'MongoDB is not reachable on 127.0.0.1:27017. Start it with `docker compose up -d mongo` ' +
         `and check the credentials in .env. (${describe(cause)})`,
     );
   }

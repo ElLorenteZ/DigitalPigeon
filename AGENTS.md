@@ -1,8 +1,9 @@
 # DigitalPigeon
 
-Local, single-user HTTP client (React + strict TypeScript). A Node server on `127.0.0.1` sends requests and stores
-every send as a call record in MongoDB, which runs in Docker on the same machine; the UI runs in Chrome
-(`context/foundation/decisions/0002-the-app-is-a-local-web-app-served-from-127-0-0-1.md`).
+Local, single-user HTTP client (React + strict TypeScript). A Node server reachable only through `127.0.0.1` sends
+requests and stores every send as a call record in MongoDB, which runs in Docker on the same machine; the server runs on
+the host or in a container, and the UI runs in Chrome
+(`context/foundation/decisions/0003-the-app-is-reachable-only-through-127-0-0-1-on-the-host-or-in-a-container.md`).
 
 ## Non-negotiable
 
@@ -13,8 +14,11 @@ every send as a call record in MongoDB, which runs in Docker on the same machine
   "invoke anything" endpoint.
 - **Response bodies are untrusted input.** Never render them as live HTML (`dangerouslySetInnerHTML`, `innerHTML`,
   `<iframe srcdoc>`, `webview`). Display them as text or in the editor. Never relax the production CSP.
-- **The local server is reachable by every page in every browser on the machine** (ADR 0002). It binds to
-  `127.0.0.1` only. Every request must carry the server's own `Host` and the per-port session cookie from the token
+- **The local server is reachable by every page in every browser on the machine** (ADR 0003). On the host it binds to
+  `127.0.0.1` only. In a container it binds `DP_BIND_HOST` (`0.0.0.0`) and is published only as
+  `127.0.0.1:<port>:<port>` (same port on both sides); `DP_BIND_HOST` is set only by the Dockerfile and compose file.
+  The token is random per launch unless `DP_TOKEN` is set (the container, from `.env`); a `DP_TOKEN` value is never
+  printed or logged. The browser address is always `127.0.0.1:<port>`. Every request must carry the server's own `Host` and the per-port session cookie from the token
   exchange, and is refused if it carries any other `Origin`; every operation (`POST /api/*`) must carry the server's
   own `Origin` — checked in `src/server/http.ts` before a handler runs, so a refused request sends and records nothing. The CSP (`CSP` in `src/server/http.ts`) is sent as a header
   with the built UI. No CORS headers. Never add a route or a websocket that skips these checks.
@@ -28,17 +32,18 @@ every send as a call record in MongoDB, which runs in Docker on the same machine
 
 Verified on 2026-11-11 (macOS arm64, Node v22.22.2, Google Chrome 157).
 
-| What          | Command                    | Notes                                                                          |
-| ------------- | -------------------------- | ------------------------------------------------------------------------------ |
-| Types         | `npm run typecheck`        | `strict` + `noUncheckedIndexedAccess`                                          |
-| Lint + format | `npm run lint`             | `npm run lint:fix` to apply fixes                                              |
-| Build         | `npm run build`            | UI to `dist/ui`, server to `dist/server/main.mjs`                              |
-| Run           | `npm start`                | Builds, serves on `127.0.0.1:4380` (`DP_PORT`), opens Chrome at the token URL  |
-| Run (dev)     | `npm run dev`              | UI through Vite middleware, no CSP; reload by hand (no HMR)                    |
-| Database      | `docker compose up -d`     | Requires `.env` (copy `.env.example`, set the password)                        |
-| Unit tests    | `npm run test:unit`        | `*.test.ts`; no database, network or browser                                   |
-| Integration   | `npm run test:integration` | `*.int.test.ts`; needs `docker compose up -d`, `.env`, `curl` on `PATH`        |
-| E2e           | `npm run test:e2e`         | Builds first; drives the built server in the installed Google Chrome; needs DB |
+| What            | Command                        | Notes                                                                                                                                                                                                                                   |
+| --------------- | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Types           | `npm run typecheck`            | `strict` + `noUncheckedIndexedAccess`                                                                                                                                                                                                   |
+| Lint + format   | `npm run lint`                 | `npm run lint:fix` to apply fixes                                                                                                                                                                                                       |
+| Build           | `npm run build`                | UI to `dist/ui`, server to `dist/server/main.mjs`                                                                                                                                                                                       |
+| Run             | `npm start`                    | Builds, serves on `127.0.0.1:4380` (`DP_PORT`), opens Chrome at the token URL                                                                                                                                                           |
+| Run (container) | `docker compose up -d --build` | Mongo + the app image `digital-pigeon:0.0.1-alfa` on `127.0.0.1:4380`; bookmark `http://127.0.0.1:4380/?token=<DP_TOKEN from .env>`. Cannot reach APIs on this machine's `127.0.0.1`: use `DP_PORT=4381 npm start` for those (ADR 0003) |
+| Run (dev)       | `npm run dev`                  | UI through Vite middleware, no CSP; reload by hand (no HMR)                                                                                                                                                                             |
+| Database        | `docker compose up -d mongo`   | Requires `.env` (copy `.env.example`, set the password). Plain `up -d` also starts the app container, which holds port 4380                                                                                                             |
+| Unit tests      | `npm run test:unit`            | `*.test.ts`; no database, network or browser                                                                                                                                                                                            |
+| Integration     | `npm run test:integration`     | `*.int.test.ts`; needs `docker compose up -d mongo`, `.env`, `curl` on `PATH`                                                                                                                                                           |
+| E2e             | `npm run test:e2e`             | Builds first; drives the built server in the installed Google Chrome; needs DB                                                                                                                                                          |
 
 There is no `npm test`; the three test commands are separate gates. One file or one test name:
 

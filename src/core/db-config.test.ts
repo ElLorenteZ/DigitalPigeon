@@ -81,6 +81,73 @@ describe('resolveDbConfig', () => {
     expect(fromFile).toMatchObject({ config: { database: 'dp_test_2_y' } });
   });
 
+  test('host and port default to 127.0.0.1:27017 from either source', () => {
+    const fromEnv = resolveDbConfig({
+      env: { MONGO_ROOT_USER: 'u', MONGO_ROOT_PASSWORD: 'p' },
+      configPath: PATH,
+      readFile: noFile,
+    });
+    const fromFile = resolveDbConfig({
+      env: { DP_MONGO_HOST: '', DP_MONGO_PORT: '' },
+      configPath: PATH,
+      readFile: file({ user: 'u', password: 'p' }),
+    });
+    for (const result of [fromEnv, fromFile]) {
+      expect(result).toMatchObject({
+        kind: 'configured',
+        config: { host: '127.0.0.1', port: 27017 },
+      });
+    }
+  });
+
+  test('DP_MONGO_HOST and DP_MONGO_PORT override host and port from either source', () => {
+    const fromEnv = resolveDbConfig({
+      env: {
+        MONGO_ROOT_USER: 'u',
+        MONGO_ROOT_PASSWORD: 'p',
+        DP_MONGO_HOST: 'mongo',
+        DP_MONGO_PORT: '27018',
+      },
+      configPath: PATH,
+      readFile: noFile,
+    });
+    const fromFile = resolveDbConfig({
+      env: { DP_MONGO_HOST: 'db.local', DP_MONGO_PORT: '1' },
+      configPath: PATH,
+      readFile: file({ user: 'u', password: 'p' }),
+    });
+    expect(fromEnv).toMatchObject({
+      source: 'env',
+      config: { host: 'mongo', port: 27018 },
+    });
+    expect(fromFile).toMatchObject({
+      source: 'file',
+      config: { host: 'db.local', port: 1 },
+    });
+  });
+
+  test.each(['abc', '0', '65536', '27017x', '1.5', '-1'])(
+    'DP_MONGO_PORT=%j is not-configured, naming the variable',
+    (port) => {
+      const result = resolveDbConfig({
+        env: {
+          MONGO_ROOT_USER: 'u',
+          MONGO_ROOT_PASSWORD: 'p',
+          DP_MONGO_PORT: port,
+        },
+        configPath: PATH,
+        readFile: noFile,
+      });
+      expect(result).toMatchObject({
+        kind: 'not-configured',
+        reason: 'invalid',
+      });
+      expect(
+        result.kind === 'not-configured' ? result.detail : undefined,
+      ).toContain('DP_MONGO_PORT');
+    },
+  );
+
   test('a missing config file is not-configured, naming the path', () => {
     expect(
       resolveDbConfig({ env: {}, configPath: PATH, readFile: noFile }),

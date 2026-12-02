@@ -48,4 +48,7 @@ export const pigeon: PigeonApi = {
   getSavedRequest: call(channels.getSavedRequest),
   saveSavedRequest: call(channels.saveSavedRequest),
   deleteSavedRequest: call(channels.deleteSavedRequest),
+  createSavedRequestFolder: call(channels.createSavedRequestFolder),
+  renameSavedRequestFolder: call(channels.renameSavedRequestFolder),
+  deleteSavedRequestFolder: call(channels.deleteSavedRequestFolder),
 };

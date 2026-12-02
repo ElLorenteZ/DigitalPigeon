@@ -65,6 +65,7 @@ import {
   type TemplateSource,
   type GetTemplateResult,
   type RequestForm,
+  type SavedRequestFolder,
   type SavedRequestListing,
   type EnvironmentView,
   type SaveEnvironmentInput,
@@ -273,18 +274,36 @@ export function App() {
   const [environmentsOpen, setEnvironmentsOpen] = useState(false);
   const choiceSaves = useRef<Promise<void>>(Promise.resolve());
   const [savedRequests, setSavedRequests] = useState<SavedRequestListing[]>([]);
+  const [folders, setFolders] = useState<SavedRequestFolder[]>([]);
+  // The folder the Save buttons file the form into (ADR 0004); null is "No folder".
+  const [formFolderId, setFormFolderId] = useState<string | null>(null);
+  // The latest rendered value, read by refreshSaved after its request returns (third code review, S5).
+  const formFolderIdRef = useRef(formFolderId);
+  formFolderIdRef.current = formFolderId;
+  // Whether the folder select was changed since the form was opened or saved. Only then does Save send a folder for an
+  // existing saved request, so a move made elsewhere is not undone by an unrelated Save (code review CR1).
+  const [folderChosen, setFolderChosen] = useState(false);
+  const folderChosenRef = useRef(folderChosen);
+  folderChosenRef.current = folderChosen;
+  // Counts Folder select changes, so a save can tell whether the select changed while it was in flight (fourth code
+  // review, T1).
+  const folderChoices = useRef(0);
+  const [folderError, setFolderError] = useState<string | null>(null);
   const [savedError, setSavedError] = useState<string | null>(null);
   // The saved request the form came from, and the name the Save buttons use (slice 5).
   const [formLink, setFormLink] = useState<{ id: string; name: string } | null>(
     null,
   );
+  const formLinkRef = useRef(formLink);
+  formLinkRef.current = formLink;
   const [savedName, setSavedName] = useState('');
 
   // Whether the list is current: a call's saved request is called deleted only when a loaded list lacks it (#4).
   const [savedListLoaded, setSavedListLoaded] = useState(false);
   // Kept apart from save and delete errors, so a later successful load clears it (second code review, 10).
   const [savedListError, setSavedListError] = useState<string | null>(null);
-  const refreshSaved = useCallback(async () => {
+  // Resolves the ids of the saved requests now listed, or null when the list could not be loaded.
+  const refreshSaved = useCallback(async (): Promise<Set<string> | null> => {
     let listed: Awaited<ReturnType<typeof pigeon.listSavedRequests>>;
     try {
       listed = await pigeon.listSavedRequests();
@@ -293,7 +312,32 @@ export function App() {
     }
     setSavedListLoaded(listed.ok);
     setSavedListError(listed.ok ? null : listed.message);
-    if (listed.ok) setSavedRequests(listed.savedRequests);
+    if (listed.ok) {
+      setSavedRequests(listed.savedRequests);
+      setFolders(listed.folders);
+      // A folder deleted since it was chosen is no longer offered: the select falls back to "No folder", and that
+      // fallback is not a choice, so Save leaves an existing request where it is (second code review, 1).
+      // The check reads the current folder through a ref, so no state is set inside another state's updater (third
+      // code review, S5).
+      // An open saved request whose select was not changed shows the folder the list has it in, so a move made
+      // elsewhere shows here too (fourth code review, T2).
+      const ids = new Set(listed.folders.map((f) => f.id));
+      const current = formFolderIdRef.current;
+      const link = formLinkRef.current;
+      const linked = link
+        ? listed.savedRequests.find((r) => r.id === link.id)
+        : undefined;
+      if (linked && !folderChosenRef.current) {
+        if (linked.folderId !== current) setFormFolderId(linked.folderId);
+      } else if (current !== null && !ids.has(current)) {
+        // A chosen folder that is gone: an open saved request shows the folder it is still in, a new form "No folder"
+        // (fifth code review, U5).
+        setFormFolderId(linked ? linked.folderId : null);
+        setFolderChosen(false);
+      }
+      return new Set(listed.savedRequests.map((r) => r.id));
+    }
+    return null;
   }, []);
 
   // The list and the one shown as active at startup. A choice made since is kept while it still exists.
@@ -502,6 +546,8 @@ export function App() {
     // Edit of a call is unlinked: Save then creates a new saved request (author, 2026-11-10).
     formIdentity.current += 1;
     setFormLink(null);
+    setFormFolderId(null);
+    setFolderChosen(false);
     setSavedName('');
     setForm({ ...loaded, method: loaded.method as Method });
     setFormCurl(null);
@@ -529,6 +575,8 @@ export function App() {
     setTemplatesError(null);
     formIdentity.current += 1;
     setFormLink(null);
+    setFormFolderId(null);
+    setFolderChosen(false);
     setSavedName('');
     setForm({
       ...got.template.request,
@@ -562,6 +610,16 @@ export function App() {
     formIdentity.current += 1;
     setForm({ ...savedRequest.request });
     setFormLink({ id: savedRequest.id, name: savedRequest.name });
+    setFormFolderId(savedRequest.folderId);
+    setFolderChosen(false);
+    // A folder made elsewhere since the list was loaded has no option yet: load it, so the select shows it (second code
+    // review, 8).
+    if (
+      savedRequest.folderId !== null &&
+      !folders.some((f) => f.id === savedRequest.folderId)
+    ) {
+      void refreshSaved();
+    }
     setSavedName(savedRequest.name);
     setFormCurl(null);
     showRequest();
@@ -570,12 +628,17 @@ export function App() {
   const [saving, setSaving] = useState(false);
   const saveForm = async (asNew: boolean) => {
     const identity = formIdentity.current;
+    const choice = folderChoices.current;
     setSaving(true);
     const done = await pigeon
       .saveSavedRequest({
         ...(formLink && !asNew ? { id: formLink.id } : {}),
         name: savedName,
         request: requestOf(form),
+        // A new saved request is filed where the select says; an existing one only when the select was changed (CR1).
+        ...(!formLink || asNew || folderChosen
+          ? { folderId: formFolderId }
+          : {}),
       })
       .catch((error: unknown) => ({
         ok: false as const,
@@ -584,11 +647,15 @@ export function App() {
       .finally(() => setSaving(false));
     if (!done.ok) {
       setSavedError(done.message);
+      // The chosen folder may be gone: reloading drops it from the select (plan revision 2).
+      await refreshSaved();
       return;
     }
     setSavedError(null);
     if (identity === formIdentity.current) {
       setFormLink({ id: done.id, name: done.name });
+      // A folder chosen while the save was in flight stays chosen, so the next Save sends it (T1).
+      if (choice === folderChoices.current) setFolderChosen(false);
     }
     await refreshSaved();
   };
@@ -597,8 +664,50 @@ export function App() {
     formIdentity.current += 1;
     changeForm(EMPTY_FORM);
     setFormLink(null);
+    setFormFolderId(null);
+    setFolderChosen(false);
     setSavedName('');
     setFormCurl(null);
+  };
+  const renameFolder = async (id: string, name: string): Promise<boolean> => {
+    const done = await pigeon
+      .renameSavedRequestFolder({ id, name })
+      .catch((error: unknown) => ({
+        ok: false as const,
+        message: errorText(error),
+      }));
+    setFolderError(done.ok ? null : done.message);
+    await refreshSaved();
+    return done.ok;
+  };
+  // Deletes the folder and its saved requests; the list asked first, naming how many (author: "Delete them too").
+  const deleteFolder = async (id: string) => {
+    const done = await pigeon
+      .deleteSavedRequestFolder(id)
+      .catch((error: unknown) => ({
+        ok: false as const,
+        message: errorText(error),
+      }));
+    setFolderError(done.ok ? null : done.message);
+    // The form no longer edits a saved request that went with the folder. Which ones went is read from the list after
+    // the delete, not from this tab's copy, which may be out of date (second code review, 7).
+    const listed = await refreshSaved();
+    if (done.ok && listed) {
+      setFormLink((current) =>
+        current && !listed.has(current.id) ? null : current,
+      );
+    }
+  };
+  const createFolder = async (name: string): Promise<boolean> => {
+    const done = await pigeon
+      .createSavedRequestFolder(name)
+      .catch((error: unknown) => ({
+        ok: false as const,
+        message: errorText(error),
+      }));
+    setFolderError(done.ok ? null : done.message);
+    await refreshSaved();
+    return done.ok;
   };
   const deleteSaved = async (id: string) => {
     const done = await pigeon
@@ -869,6 +978,14 @@ export function App() {
     searchFilters,
     statuses,
   ]);
+  // Folder names and which folder each saved request is in: a change re-runs an active search, so the Folder facet and
+  // its results follow folder creates, renames, deletes and moves (third code review, S4).
+  // Built only when the list changes, not on every render (fourth code review, T5).
+  const folderKey = useMemo(
+    () =>
+      JSON.stringify([folders, savedRequests.map((r) => [r.id, r.folderId])]),
+    [folders, savedRequests],
+  );
   useEffect(() => {
     if (!searchActive) {
       setSearchResult(null);
@@ -890,7 +1007,7 @@ export function App() {
       active = false;
       window.clearTimeout(timer);
     };
-  }, [searchActive, searchKey, historyMark]);
+  }, [searchActive, searchKey, historyMark, folderKey]);
   // Turning the search on shows its results; turning it off returns to the request.
   useEffect(() => {
     if (searchActive) {
@@ -1139,6 +1256,12 @@ export function App() {
           >
             <SavedRequestList
               savedRequests={savedRequests}
+              folders={folders}
+              folderError={folderError}
+              onClearFolderError={() => setFolderError(null)}
+              onCreateFolder={createFolder}
+              onRenameFolder={renameFolder}
+              onDeleteFolder={deleteFolder}
               onOpen={(id) => void openSaved(id)}
               onDelete={(id) => void deleteSaved(id)}
             />
@@ -1188,6 +1311,7 @@ export function App() {
                 filters={searchFilters}
                 facets={searchResult?.ok ? searchResult.facets : null}
                 savedRequests={savedRequests}
+                folders={folders}
                 showResults={view !== 'results'}
                 onChange={changeSearchFilters}
                 onShowResults={() => setView('results')}
@@ -1246,6 +1370,13 @@ export function App() {
               <SavedRequestBar
                 name={savedName}
                 link={formLink}
+                folders={folders}
+                folderId={formFolderId}
+                onFolder={(id) => {
+                  folderChoices.current += 1;
+                  setFormFolderId(id);
+                  setFolderChosen(true);
+                }}
                 saving={saving}
                 error={savedError ?? savedListError}
                 onName={setSavedName}
@@ -1814,6 +1945,9 @@ function PartsEditor({
 function SavedRequestBar({
   name,
   link,
+  folders,
+  folderId,
+  onFolder,
   saving,
   error,
   onName,
@@ -1823,6 +1957,10 @@ function SavedRequestBar({
 }: {
   name: string;
   link: { id: string; name: string } | null;
+  folders: SavedRequestFolder[];
+  /** null: "No folder". */
+  folderId: string | null;
+  onFolder: (folderId: string | null) => void;
   saving: boolean;
   error: string | null;
   onName: (name: string) => void;
@@ -1838,6 +1976,20 @@ function SavedRequestBar({
         value={name}
         onChange={(e) => onName(e.target.value)}
       />
+      <select
+        aria-label="Folder"
+        value={folderId ?? ''}
+        onChange={(e) =>
+          onFolder(e.target.value === '' ? null : e.target.value)
+        }
+      >
+        <option value="">No folder</option>
+        {folders.map((f) => (
+          <option key={f.id} value={f.id}>
+            {f.name}
+          </option>
+        ))}
+      </select>
       <button type="button" onClick={onSave} disabled={saving}>
         Save
       </button>
@@ -1861,34 +2013,219 @@ function SavedRequestBar({
   );
 }
 
-// One flat list, by name (ADR 0001). Names may repeat; method and URL tell entries apart (plan revision 2, W2).
+// Saved requests under their folders, by name, with "No folder" last (ADR 0004). Names may repeat within a folder;
+// method and URL tell entries apart (plan revision 2, W2). Folder names are unique, since a heading shows only the name.
 function SavedRequestList({
   savedRequests,
+  folders,
+  folderError,
+  onClearFolderError,
+  onCreateFolder,
+  onRenameFolder,
+  onDeleteFolder,
   onOpen,
   onDelete,
 }: {
   savedRequests: SavedRequestListing[];
+  folders: SavedRequestFolder[];
+  folderError: string | null;
+  /** A folder error belongs to the action that failed; Cancel or a new action clears it (code review CR10). */
+  onClearFolderError: () => void;
+  /** Resolves true when created; on false the reason shows and the name stays typed. */
+  onCreateFolder: (name: string) => Promise<boolean>;
+  /** Resolves true when renamed; on false the reason shows and the field stays open. */
+  onRenameFolder: (id: string, name: string) => Promise<boolean>;
+  onDeleteFolder: (id: string) => Promise<void>;
   onOpen: (id: string) => void;
   onDelete: (id: string) => void;
 }) {
+  const [newFolder, setNewFolder] = useState('');
+  // One create at a time, so a quick second Enter cannot send the same name twice (code review CR3; the store's unique
+  // index is the guard, this keeps the user from meeting it).
+  const [creating, setCreating] = useState(false);
+  const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(
+    null,
+  );
+  // One rename at a time, as for create: a quick second Enter does not send the rename twice (third code review, S8).
+  const [renameBusy, setRenameBusy] = useState(false);
+  // The folder whose Delete was pressed: nothing is deleted until the confirmation's own button (no window.confirm).
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const groups: { key: string; name: string; items: SavedRequestListing[] }[] =
+    [
+      ...folders.map((f) => ({
+        key: f.id,
+        name: f.name,
+        items: savedRequests.filter((s) => s.folderId === f.id),
+      })),
+      {
+        key: '',
+        name: 'No folder',
+        items: savedRequests.filter((s) => s.folderId === null),
+      },
+    ];
   return (
     <section className="saved">
       <div className="title-row">
         <h2>Saved requests</h2>
         <span className="count">{savedRequests.length} saved</span>
       </div>
-      <ol data-testid="saved-requests" className="saved-list">
-        {savedRequests.map((s) => (
-          <li key={s.id} className="row">
-            <button type="button" onClick={() => onOpen(s.id)}>
-              {s.name} — {s.method} {s.url}
-            </button>
-            <button type="button" onClick={() => onDelete(s.id)}>
-              Delete
-            </button>
-          </li>
-        ))}
-      </ol>
+      <form
+        className="new-folder"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (creating) return;
+          setCreating(true);
+          void onCreateFolder(newFolder)
+            .then((ok) => {
+              if (ok) setNewFolder('');
+            })
+            .finally(() => setCreating(false));
+        }}
+      >
+        <input
+          aria-label="New folder name"
+          placeholder="New folder"
+          value={newFolder}
+          onChange={(e) => {
+            onClearFolderError();
+            setNewFolder(e.target.value);
+          }}
+        />
+        <button type="submit" disabled={creating}>
+          Add folder
+        </button>
+      </form>
+      {folderError ? (
+        <p role="alert" className="error" data-testid="folder-error">
+          {folderError}
+        </p>
+      ) : null}
+      <div data-testid="saved-requests">
+        {groups.map((g) =>
+          // "No folder" is shown only when something is in it, or when there are no folders at all.
+          g.key === '' && g.items.length === 0 && folders.length > 0 ? null : (
+            <section
+              key={g.key || 'none'}
+              className="saved-folder"
+              aria-label={g.name}
+              data-testid="saved-folder"
+            >
+              {g.key === '' ? (
+                folders.length > 0 ? (
+                  <h3>{g.name}</h3>
+                ) : null
+              ) : renaming?.id === g.key ? (
+                <form
+                  className="folder-head"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (renameBusy) return;
+                    setRenameBusy(true);
+                    void onRenameFolder(g.key, renaming.name)
+                      .then((ok) => {
+                        if (ok) setRenaming(null);
+                      })
+                      .finally(() => setRenameBusy(false));
+                  }}
+                >
+                  <input
+                    aria-label={`Folder name for ${g.name}`}
+                    value={renaming.name}
+                    onChange={(e) => {
+                      // As in the new-folder field, typing clears a stale message (fifth code review, U6).
+                      onClearFolderError();
+                      setRenaming({ id: g.key, name: e.target.value });
+                    }}
+                  />
+                  <button type="submit" disabled={renameBusy}>
+                    Save name
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClearFolderError();
+                      setRenaming(null);
+                    }}
+                  >
+                    Cancel
+                  </button>
+                </form>
+              ) : (
+                <div className="folder-head">
+                  <h3>{g.name}</h3>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClearFolderError();
+                      setConfirming(null);
+                      setRenaming({ id: g.key, name: g.name });
+                    }}
+                  >
+                    Rename
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClearFolderError();
+                      setRenaming(null);
+                      setConfirming(g.key);
+                    }}
+                  >
+                    Delete folder
+                  </button>
+                </div>
+              )}
+              {confirming === g.key ? (
+                <div
+                  role="group"
+                  aria-label="Confirm delete"
+                  className="folder-confirm"
+                  data-testid="folder-confirm"
+                >
+                  <span>
+                    {g.items.length === 0
+                      ? `Delete folder ${g.name}?`
+                      : `Delete folder ${g.name} and its ${g.items.length} saved request${
+                          g.items.length === 1 ? '' : 's'
+                        }?`}
+                  </span>
+                  <button
+                    type="button"
+                    className="danger"
+                    onClick={() => {
+                      setConfirming(null);
+                      void onDeleteFolder(g.key);
+                    }}
+                  >
+                    Delete
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClearFolderError();
+                      setConfirming(null);
+                    }}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              ) : null}
+              <ol className="saved-list">
+                {g.items.map((s) => (
+                  <li key={s.id} className="row">
+                    <button type="button" onClick={() => onOpen(s.id)}>
+                      {s.name} — {s.method} {s.url}
+                    </button>
+                    <button type="button" onClick={() => onDelete(s.id)}>
+                      Delete
+                    </button>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          ),
+        )}
+      </div>
     </section>
   );
 }
@@ -3882,6 +4219,8 @@ interface Filters {
   environmentIds: string[];
   auths: string[];
   savedRequestIds: string[];
+  /** Folders of saved requests (ADR 0004); '' is "No folder". */
+  folderIds: string[];
   /** yyyy-mm-dd from the date inputs, or ''. */
   from: string;
   to: string;
@@ -3892,6 +4231,7 @@ const NO_FILTERS: Filters = {
   environmentIds: [],
   auths: [],
   savedRequestIds: [],
+  folderIds: [],
   from: '',
   to: '',
 };
@@ -3901,6 +4241,7 @@ const hasFilters = (f: Filters) =>
   f.environmentIds.length > 0 ||
   f.auths.length > 0 ||
   f.savedRequestIds.length > 0 ||
+  f.folderIds.length > 0 ||
   f.from !== '' ||
   f.to !== '';
 
@@ -3915,6 +4256,7 @@ function queryOf(
     ...(f.environmentIds.length ? { environmentIds: f.environmentIds } : {}),
     ...(f.auths.length ? { auths: f.auths } : {}),
     ...(f.savedRequestIds.length ? { savedRequestIds: f.savedRequestIds } : {}),
+    ...(f.folderIds.length ? { folderIds: f.folderIds } : {}),
     // history-status-filter: the History status filter, kept outside `f` so Clear all leaves it.
     ...(statuses.length ? { statuses } : {}),
     // Whole local days, inclusive.
@@ -3934,7 +4276,12 @@ function isoOrNothing(
   return Number.isNaN(date.getTime()) ? {} : { [key]: date.toISOString() };
 }
 
-type FacetKey = 'methods' | 'environmentIds' | 'auths' | 'savedRequestIds';
+type FacetKey =
+  | 'methods'
+  | 'environmentIds'
+  | 'auths'
+  | 'savedRequestIds'
+  | 'folderIds';
 
 // A long header value shown as its start and end.
 const shortAuth = (value: string) =>
@@ -3944,6 +4291,7 @@ function SearchFilters({
   filters,
   facets,
   savedRequests,
+  folders,
   showResults,
   onChange,
   onShowResults,
@@ -3952,6 +4300,7 @@ function SearchFilters({
   filters: Filters;
   facets: Extract<SearchResult, { ok: true }>['facets'] | null;
   savedRequests: SavedRequestListing[];
+  folders: SavedRequestFolder[];
   showResults: boolean;
   onChange: (filters: Filters) => void;
   onShowResults: () => void;
@@ -4012,6 +4361,16 @@ function SearchFilters({
       value: v,
       text: `Saved ${v === '' ? 'none' : savedName(v)}`,
     })),
+    ...filters.folderIds.map((v) => ({
+      key: 'folderIds' as const,
+      value: v,
+      text: `Folder ${
+        v === ''
+          ? 'none'
+          : // From the folder list, not the facet: a folder with no calls in the result has no option (T4).
+            (folders.find((f) => f.id === v)?.name ?? 'Deleted folder')
+      }`,
+    })),
   ];
   return (
     <section className="search-filters">
@@ -4057,6 +4416,7 @@ function SearchFilters({
       {section('Saved request', 'savedRequestIds', facets?.savedRequest, (o) =>
         o.value === '' ? 'No saved request' : savedName(o.value),
       )}
+      {section('Folder', 'folderIds', facets?.folder, (o) => o.label)}
       <fieldset className="facet">
         <legend>Sent</legend>
         <div className="date-range">
@@ -4144,6 +4504,7 @@ function SearchResults({
     filters.savedRequestIds.length
       ? `${filters.savedRequestIds.length} saved request(s)`
       : '',
+    filters.folderIds.length ? `${filters.folderIds.length} folder(s)` : '',
     filters.from || filters.to
       ? `sent ${filters.from || '…'} – ${filters.to || '…'}`
       : '',

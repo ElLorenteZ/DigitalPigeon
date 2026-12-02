@@ -1,7 +1,7 @@
 ---
 produced-by: lz-lessons
-updated: 2026-11-30
-standing-rules: 4
+updated: 2026-12-02
+standing-rules: 5
 ---
 
 # Lessons
@@ -89,6 +89,24 @@ demand and binds nothing.
 - **Promoted:** 2026-11-30
 - **Check:** For each test file in the diff that a test-strategy row cites, or that covers a risk a row names, the row's
   coverage cell names the file and the added cases, and the frontmatter has a `revised:` line for the change.
+
+### Run code review once more on the code that the last round of review fixes produced
+
+- **Rule:** After fixes for `/code-review` findings are applied, run `/code-review` again on the code as it will merge.
+  Repeat after each round that changes behaviour. The change's `review.md` records which pass covered the last fixes,
+  or, where the author stops, names the fixes no pass has reviewed.
+- **Because:** A fix is new code written to answer one finding, and its tests are written to that finding. It is
+  checked against the case that was reported, not against the code around it, so it can break a neighbouring case.
+  Only a review of the fixed code sees the fix in place.
+- **Incidents:** saved-request-folders (2026-11-30: the CR4 race fixes for a folder deleted during a save produced
+  R1, a Save that took an existing request out of its folder, and R2, a folder delete that deleted a request moved in
+  late; found by the second pass), saved-request-folders (2026-12-02: the S6 fix's message for case-duplicate folders
+  told the user to delete one, and a folder delete also deletes its saved requests; rename was refused in that state;
+  found by the fourth pass as T3). Different mechanisms: a race between two writes, and a user-facing remedy that
+  pointed at a destructive action.
+- **Promoted:** 2026-12-02. The 2026-11-07 observation named this as the incident that would justify the rule.
+- **Check:** `review.md`'s `delegated-to` names a `/code-review` pass run after the last fix round, or lists the fixes
+  that no pass covered, with the author's decision to stop.
 
 ## Observation log
 
@@ -203,7 +221,9 @@ requiring it would have changed no outcome, and `lz-review` already names it. A 
 run on this change, and no defect is known from that. If one appears, that is the incident for a rule requiring a pass on
 the final code. Whether it is a gate belongs to `test-strategy.md`. Fourth change, containerized-application
 (2026-11-30): `/code-review` found 9 after two lz-review-relevant passes, 4 fixed. The fixes again had no pass on the final
-code, and no defect is known from that.
+code, and no defect is known from that. Fifth change, saved-request-folders (2026-11-30 to 2026-12-02): five passes,
+and two of them found defects introduced by the previous round's fixes (R1/R2, T3). Promoted on 2026-12-02 as "Run
+code review once more on the code that the last round of review fixes produced".
 Source: `context/archive/request-bodies-and-storage/raw/review.md`, Code review findings.
 
 ### 2026-11-07 — A test helper's unbounded loop cost a red step
@@ -300,3 +320,30 @@ locked the user out with a 403 and no message. `/code-review` found it, not the 
 Fixed by allowing only `A-Z a-z 0-9 _ -`, with five refusals shown red. First occurrence. It may generalise to any
 configured value the server places in a URL, a header or a cookie.
 Source: `context/archive/containerized-application/raw/progress.md` Phase 2 (code-review fixes); `review.md` F3/F5.
+
+### 2026-12-01 — A `<select>` whose value matches no option shows its first option
+
+saved-request-folders, review F2: the test asserted that the Folder select reads "No folder" after its folder was
+deleted. With the reset removed, the state held the id of the gone folder, no option matched, and the browser showed the
+first option, "No folder", so the assertion passed. The standing rule "Show each test red with the behaviour it
+protects removed" caught it. The test was changed to assert what the next Save does. First occurrence of this
+mechanism. It may generalise to any assertion on a `<select>`'s shown value when the state can hold a value that is not
+offered.
+Source: `context/archive/saved-request-folders/raw/progress.md` (F2 fix); `review.md` Lessons candidates.
+
+### 2026-11-30 — A first red that stopped at "not a function" stood in for every case of a test-first phase
+
+saved-request-folders phases 1 and 2 (lz-tdd): the first run failed because the store methods did not exist yet, and
+that run was recorded as the red step for all cases. The standing rule excludes such runs. Separate mutation runs were
+needed for the rules the plan named; the folder-name rules it did not name got none until review F1. First occurrence
+of this form. It may sharpen the standing rule's Check for test-first phases: list which tests got a behaviour-level red
+and which only failed because the code did not exist.
+Source: `context/archive/saved-request-folders/raw/review.md` F1; `progress.md` phases 1 and 2.
+
+### 2026-12-01 — Full e2e runs failed under a load average of about 11
+
+saved-request-folders: two full `npm run test:e2e` runs failed, each in a different spec outside the change, with run
+times of 6 to 7 minutes against the usual 1.6 to 1.7. Both specs passed alone, and a third full run passed. First
+recorded occurrence. It may generalise to any e2e run on a loaded machine: record the load average with the run, and
+re-run a failure outside the change alone before treating it as a defect.
+Source: `context/archive/saved-request-folders/raw/progress.md`, phase 4 verification.

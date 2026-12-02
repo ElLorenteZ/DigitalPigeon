@@ -1,11 +1,11 @@
 ---
 adr: 0001
 title: Saved requests are a flat list
-status: accepted
+status: superseded
 date: 2026-11-10
 deciders: author
 supersedes: null
-superseded-by: null
+superseded-by: 0004
 source: conversation (PRD open question, prd.md:103; shape-notes.md:116)
 produced-by: lz-adr
 ---

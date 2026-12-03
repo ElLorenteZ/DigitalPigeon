@@ -1,4 +1,5 @@
-# Build the server image from a chosen branch and push it to Docker Hub as lorentez/digitalpigeon:<tag>.
+# Build the server image from a chosen branch and push it to Docker Hub as lorentez/digitalpigeon:<tag>,
+# and also as :latest when the `latest` input is checked.
 # Run from Actions → "Publish Docker image" → Run workflow. Needs repository secrets DOCKERHUB_USERNAME and
 # DOCKERHUB_TOKEN (a Docker Hub access token with Read & Write scope, not the account password).
 name: Publish Docker image
@@ -15,6 +16,11 @@ on:
         required: true
         default: main
         type: string
+      latest:
+        description: 'Also push as lorentez/digitalpigeon:latest'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -70,7 +76,10 @@ jobs:
           context: .
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: ${{ env.IMAGE }}:${{ inputs.tag }}
+          # One build, both tags: :latest is the same image digest as :<tag>. An empty line is ignored.
+          tags: |
+            ${{ env.IMAGE }}:${{ inputs.tag }}
+            ${{ inputs.latest && format('{0}:latest', env.IMAGE) || '' }}
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
@@ -83,8 +92,10 @@ jobs:
         env:
           TAG: ${{ inputs.tag }}
           BRANCH: ${{ inputs.branch }}
+          LATEST: ${{ inputs.latest }}
         run: |
           {
             echo "Pushed \`$IMAGE:$TAG\` (linux/amd64, linux/arm64)"
+            if [ "$LATEST" = "true" ]; then echo "Also tagged \`$IMAGE:latest\`"; fi
             echo "from branch \`$BRANCH\` at \`$(git rev-parse --short HEAD)\`"
           } >> "$GITHUB_STEP_SUMMARY"

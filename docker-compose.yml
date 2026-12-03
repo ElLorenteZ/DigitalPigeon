@@ -21,9 +21,11 @@ services:
   # - Published on 127.0.0.1 only, with host port == container port: the server checks Host and Origin against
   #   127.0.0.1:<its own port>, so `5000:4380` refuses every request and `4380:4380` exposes stored credentials.
   # - It cannot reach APIs on this machine's 127.0.0.1/localhost; run `DP_PORT=4381 npm start` on the host for those.
+  # - `docker compose up -d` pulls the published image from Docker Hub. `--build` builds this checkout instead and
+  #   tags it with the same name, which hides the published image until `docker compose pull app`.
   app:
     build: .
-    image: digital-pigeon:0.0.1-alfa
+    image: lorentez/digitalpigeon:0.0.2-alfa
     restart: unless-stopped
     depends_on:
       - mongo

@@ -8,10 +8,11 @@ Requires Docker. Copy `.env.example` to `.env` and set `MONGO_ROOT_PASSWORD` and
 (`openssl rand -hex 32`), then:
 
 ```sh
-docker compose up -d --build
+docker compose up -d
 ```
 
-This starts MongoDB and the app (`digital-pigeon:0.0.1-alfa`) on `127.0.0.1:4380`. Bookmark
+This starts MongoDB and the app (`lorentez/digitalpigeon:0.0.2-alfa`, pulled from Docker Hub) on
+`127.0.0.1:4380`. To run this checkout instead of the published image, add `--build`. Bookmark
 `http://127.0.0.1:4380/?token=<DP_TOKEN>`. Use `127.0.0.1`, not `localhost`: the server refuses
 any other address. Without `DP_TOKEN` the app still starts, and its login URL, with a random
 token, is in `docker compose logs app`.
@@ -32,7 +33,8 @@ are listed in `AGENTS.md`.
 ## Publish the image
 
 The workflow **Publish Docker image** (Actions → Run workflow) builds a branch and pushes
-`lorentez/digitalpigeon:<tag>` for linux/amd64 and linux/arm64. Inputs: `tag` and `branch`.
+`lorentez/digitalpigeon:<tag>` for linux/amd64 and linux/arm64. Inputs: `tag`, `branch`, and `latest`
+(also push the same image as `:latest`). After a release, set the new tag in `docker-compose.yml`.
 It needs the repository secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` (a Docker Hub
 access token with Read & Write scope). The image holds no secrets; pass the Mongo credentials
 and `DP_TOKEN` when running it.

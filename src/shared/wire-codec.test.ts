@@ -181,6 +181,7 @@ describe('wire codec: contract values survive the trip', () => {
         environment: [],
         auth: [],
         savedRequest: [],
+        folder: [],
         status: [
           { value: '500', label: '500', count: 0 },
           { value: '', label: 'No response', count: 2 },

@@ -486,6 +486,51 @@ pre {
   background: var(--raised);
 }
 
+/* Folders of saved requests (ADR 0004): a name field to add one, then one heading per folder. */
+.new-folder {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.new-folder input {
+  flex: 1;
+  min-width: 0;
+}
+
+.folder-head,
+.folder-confirm {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.folder-head h3 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+.folder-head input {
+  flex: 1;
+  min-width: 0;
+}
+
+.folder-confirm span {
+  flex: 1;
+  color: var(--err);
+}
+
+.saved-folder h3 {
+  margin: 10px 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
 .saved-list li {
   display: flex;
   align-items: center;

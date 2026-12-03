@@ -63,6 +63,8 @@ import {
   GetSavedRequestResultSchema,
   type ListSavedRequestsResult,
   ListSavedRequestsResultSchema,
+  FolderNameSchema,
+  RenameSavedRequestFolderInputSchema,
   SaveSavedRequestInputSchema,
   type SaveSavedRequestResult,
   SaveSavedRequestResultSchema,
@@ -469,10 +471,11 @@ export function registerIpc({ ipcMain, db, dbStatus }: IpcDeps): void {
   ipcMain.handle(
     channels.listSavedRequests,
     async (): Promise<ListSavedRequestsResult> =>
+      // One read of the folders for both lists, so no request names a folder the list lacks (code review CR2).
       withSaved(async (store) =>
         ListSavedRequestsResultSchema.parse({
           ok: true,
-          savedRequests: await store.list(),
+          ...(await store.listing()),
         }),
       ),
   );
@@ -507,6 +510,48 @@ export function registerIpc({ ipcMain, db, dbStatus }: IpcDeps): void {
         return saved
           ? SaveSavedRequestResultSchema.parse({ ok: true, ...saved })
           : { ok: false, message: 'That saved request no longer exists' };
+      });
+    },
+  );
+
+  ipcMain.handle(
+    channels.createSavedRequestFolder,
+    async (_event, raw: unknown): Promise<MutationResult> => {
+      const name = FolderNameSchema.safeParse(raw);
+      if (!name.success) {
+        return { ok: false, message: z.prettifyError(name.error) };
+      }
+      return withSaved(async (store) => {
+        await store.createFolder(name.data);
+        return { ok: true };
+      });
+    },
+  );
+
+  ipcMain.handle(
+    channels.renameSavedRequestFolder,
+    async (_event, raw: unknown): Promise<MutationResult> => {
+      const input = RenameSavedRequestFolderInputSchema.safeParse(raw);
+      if (!input.success) {
+        return { ok: false, message: z.prettifyError(input.error) };
+      }
+      return withSaved(async (store) =>
+        (await store.renameFolder(input.data.id, input.data.name))
+          ? { ok: true }
+          : { ok: false, message: 'That folder no longer exists' },
+      );
+    },
+  );
+
+  ipcMain.handle(
+    channels.deleteSavedRequestFolder,
+    async (_event, raw: unknown): Promise<MutationResult> => {
+      const id = IdSchema.safeParse(raw);
+      if (!id.success) return { ok: false, message: z.prettifyError(id.error) };
+      // Deleting a folder that is already gone leaves what was asked for: no such folder (as deleteSavedRequest).
+      return withSaved(async (store) => {
+        await store.deleteFolder(id.data);
+        return { ok: true };
       });
     },
   );
@@ -750,9 +795,18 @@ export function registerIpc({ ipcMain, db, dbStatus }: IpcDeps): void {
         return { ok: false, message: 'Database not running' };
       }
       try {
+        // Each saved request's folder now, read once per search: a call's folder follows its saved request (ADR 0004).
+        // The store applies the gone-folder rule once (code review CR6, CR7).
+        // Started before the calls are read, and awaited alongside them (second code review, 6).
+        const folderOfSaved =
+          createSavedRequestStore(database).folderOfSavedRequests();
+        // searchCalls awaits it; if the call scan fails first, its rejection is still handled here, so it cannot end
+        // the server as an unhandled rejection (fifth code review, U3). The search reports the scan's error.
+        folderOfSaved.catch(() => {});
         const found = await storeFor(database).searchCalls(
           query.data,
           inFlightSendIds,
+          folderOfSaved,
         );
         return SearchResultSchema.parse({
           ok: true,

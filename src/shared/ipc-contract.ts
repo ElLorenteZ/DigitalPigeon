@@ -36,6 +36,9 @@ export const channels = {
   getSavedRequest: 'pigeon:get-saved-request',
   saveSavedRequest: 'pigeon:save-saved-request',
   deleteSavedRequest: 'pigeon:delete-saved-request',
+  createSavedRequestFolder: 'pigeon:create-saved-request-folder',
+  renameSavedRequestFolder: 'pigeon:rename-saved-request-folder',
+  deleteSavedRequestFolder: 'pigeon:delete-saved-request-folder',
 } as const;
 
 export const METHODS = [
@@ -209,13 +212,33 @@ export const SavedRequestListingSchema = z.strictObject({
   name: z.string(),
   method: z.string(),
   url: z.string(),
+  /** ADR 0004: `null` when in no folder. */
+  folderId: z.string().min(1).nullable(),
 });
 export type SavedRequestListing = z.infer<typeof SavedRequestListingSchema>;
+
+export const SavedRequestFolderSchema = z.strictObject({
+  id: z.string().min(1),
+  name: z.string(),
+});
+export type SavedRequestFolder = z.infer<typeof SavedRequestFolderSchema>;
+
+/** One limit for every folder name the server accepts, on create and on rename (code review CR9). */
+export const FolderNameSchema = z.string().max(256);
+
+export const RenameSavedRequestFolderInputSchema = z.strictObject({
+  id: z.string().min(1),
+  name: FolderNameSchema,
+});
+export type RenameSavedRequestFolderInput = z.infer<
+  typeof RenameSavedRequestFolderInputSchema
+>;
 
 export const ListSavedRequestsResultSchema = z.discriminatedUnion('ok', [
   z.strictObject({
     ok: z.literal(true),
     savedRequests: z.array(SavedRequestListingSchema),
+    folders: z.array(SavedRequestFolderSchema),
   }),
   z.strictObject({ ok: z.literal(false), message: z.string() }),
 ]);
@@ -231,6 +254,8 @@ export const GetSavedRequestResultSchema = z.discriminatedUnion('ok', [
         id: z.string().min(1),
         name: z.string(),
         request: RequestFormSchema,
+        /** Its folder now, `null` for none (code review CR1). */
+        folderId: z.string().min(1).nullable(),
       })
       .nullable(),
   }),
@@ -243,6 +268,8 @@ export const SaveSavedRequestInputSchema = z.strictObject({
   id: z.string().min(1).optional(),
   name: z.string(),
   request: RequestFormSchema,
+  /** A folder id files it there; `null` takes it out of any folder; absent keeps its folder (ADR 0004). */
+  folderId: z.string().min(1).nullable().optional(),
 });
 export type SaveSavedRequestInput = z.infer<typeof SaveSavedRequestInputSchema>;
 
@@ -386,6 +413,8 @@ export const SearchQuerySchema = z.strictObject({
   environmentIds: IdList,
   auths: AuthList,
   savedRequestIds: IdList,
+  /** saved-request-folders: folders of saved requests (ADR 0004), `''` for no folder. */
+  folderIds: IdList,
   /** history-status-filter: three-digit codes, `''` for no response. */
   statuses: StatusList,
   from: z.iso.datetime().optional(),
@@ -412,6 +441,7 @@ export const SearchResultSchema = z.discriminatedUnion('ok', [
       environment: z.array(FacetOptionSchema),
       auth: z.array(FacetOptionSchema),
       savedRequest: z.array(FacetOptionSchema),
+      folder: z.array(FacetOptionSchema),
       status: z.array(FacetOptionSchema),
     }),
   }),
@@ -586,4 +616,10 @@ export interface PigeonApi {
     input: SaveSavedRequestInput,
   ) => Promise<SaveSavedRequestResult>;
   deleteSavedRequest: (id: string) => Promise<MutationResult>;
+  createSavedRequestFolder: (name: string) => Promise<MutationResult>;
+  renameSavedRequestFolder: (
+    input: RenameSavedRequestFolderInput,
+  ) => Promise<MutationResult>;
+  /** Deletes the folder and the saved requests in it (author: "Delete them too"). */
+  deleteSavedRequestFolder: (id: string) => Promise<MutationResult>;
 }

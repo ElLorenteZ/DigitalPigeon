@@ -6,6 +6,7 @@ import { type Db, type Filter, ObjectId } from 'mongodb';
 import { z } from 'zod';
 import { createBodyStore } from './body-store';
 import { type Auth, authOf } from './headers';
+import type { Folder } from './folder';
 import { requestKeyOf } from './request-key';
 import { byStatus, statusOf } from './status';
 import {
@@ -262,13 +263,25 @@ export function createCallStore(db: Db) {
     searchCalls: async (
       query: SearchQuery,
       inFlight: ReadonlySet<string>,
+      /**
+       * The folder a saved request is in now (ADR 0004), resolved by the caller so this store imports nothing from the
+       * saved-request store. A call's folder is its saved request's: moving the request moves its past calls.
+       */
+      folderOf: Promise<ReadonlyMap<string, Folder>> = Promise.resolve(
+        new Map(),
+      ),
     ): Promise<SearchResult> => {
-      const all = await list({}, 0, inFlight, false);
+      // The calls and the caller's folder lookup are read at the same time (second code review, 6). One shape, a map
+      // keyed by saved-request id (third code review, S9).
+      const [all, lookup] = await Promise.all([
+        list({}, 0, inFlight, false),
+        folderOf,
+      ]);
       const readable = all.filter(
         (c): c is Exclude<Call, { state: 'unreadable' }> =>
           c.state !== 'unreadable',
       );
-      const facts = readable.map((call) => factsOf(call));
+      const facts = readable.map((call) => factsOf(call, lookup));
       const text = query.text?.trim().toLowerCase() ?? '';
       let textHits: ReadonlySet<string> | null = null;
       if (text !== '') {
@@ -319,6 +332,7 @@ export function createCallStore(db: Db) {
         (except === 'savedRequest' ||
           within(query.savedRequestIds, f.savedRequestId)) &&
         (except === 'status' || within(query.statuses, f.status)) &&
+        (except === 'folder' || within(query.folderIds, f.folderId)) &&
         (from === null || f.sentAt >= from) &&
         (to === null || f.sentAt <= to) &&
         (textHits === null || textHits.has(f.id));
@@ -378,6 +392,16 @@ export function createCallStore(db: Db) {
               label:
                 f.savedRequestId === '' ? 'No saved request' : f.savedRequestId,
             }),
+          ),
+          // By folder name, "No folder" last (third code review, S7).
+          folder: facet(
+            'folder',
+            (f) => f.folderId,
+            (f) => ({ label: f.folderId === '' ? 'No folder' : f.folderName }),
+          ).sort(
+            (a, b) =>
+              Number(a.value === '') - Number(b.value === '') ||
+              a.label.localeCompare(b.label),
           ),
           status: facet(
             'status',
@@ -540,6 +564,8 @@ export interface SearchQuery {
   environmentIds?: string[];
   auths?: string[];
   savedRequestIds?: string[];
+  /** Folders of saved requests (ADR 0004); `''` for no folder. */
+  folderIds?: string[];
   /** Three-digit codes, `''` for no response (history-status-filter). */
   statuses?: string[];
   /** ISO date-times, inclusive. */
@@ -547,7 +573,13 @@ export interface SearchQuery {
   to?: string;
 }
 
-type FacetName = 'method' | 'environment' | 'auth' | 'savedRequest' | 'status';
+type FacetName =
+  | 'method'
+  | 'environment'
+  | 'auth'
+  | 'savedRequest'
+  | 'folder'
+  | 'status';
 
 export interface FacetOption {
   value: string;
@@ -575,14 +607,23 @@ interface CallFacts {
   /** The header `auth` came from; `''` when there is none. */
   authHeader: '' | 'Authorization' | 'Cookie';
   savedRequestId: string;
+  /** Its saved request's folder now; `''` when there is none (ADR 0004). */
+  folderId: string;
+  folderName: string;
   /** The code answered, or `''` for no response (history-status-filter). */
   status: string;
   sentAt: number;
 }
 
-function factsOf(call: Exclude<Call, { state: 'unreadable' }>): CallFacts {
+function factsOf(
+  call: Exclude<Call, { state: 'unreadable' }>,
+  folderOf: ReadonlyMap<string, Folder>,
+): CallFacts {
   const { send } = call;
   const auth = authOf(send.request.headers);
+  const folder = send.savedRequestId
+    ? folderOf.get(send.savedRequestId)
+    : undefined;
   return {
     id: send._id,
     method: send.request.method,
@@ -594,6 +635,8 @@ function factsOf(call: Exclude<Call, { state: 'unreadable' }>): CallFacts {
     auth: auth?.value ?? '',
     authHeader: auth?.header ?? '',
     savedRequestId: send.savedRequestId ?? '',
+    folderId: folder?.id ?? '',
+    folderName: folder?.name ?? '',
     status: statusOf(call.completion),
     sentAt: send.sentAt.getTime(),
   };

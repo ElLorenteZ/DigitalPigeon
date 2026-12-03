@@ -292,6 +292,18 @@ describe('operations over HTTP', () => {
         channels.deleteEnvironment,
         envId,
       ),
+      [channels.createSavedRequestFolder]: await call(
+        channels.createSavedRequestFolder,
+        'all-operations folder',
+      ),
+      [channels.renameSavedRequestFolder]: await call(
+        channels.renameSavedRequestFolder,
+        { id: 'no-such-folder', name: 'x' },
+      ),
+      [channels.deleteSavedRequestFolder]: await call(
+        channels.deleteSavedRequestFolder,
+        'no-such-folder',
+      ),
       [channels.listSavedRequests]: await call(channels.listSavedRequests),
       [channels.getSavedRequest]: await call(
         channels.getSavedRequest,

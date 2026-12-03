@@ -364,3 +364,125 @@ describe('searchCalls by status', () => {
     }
   });
 });
+
+// saved-request-folders, phase 3 (ADR 0004): a call's folder is its saved request's folder now, looked up through
+// `folderOf` at search time. '' selects calls in no folder: no saved request, a deleted one, or one in no folder.
+describe('searchCalls by folder', () => {
+  let folderDb: TestDb;
+  let folderStore: ReturnType<typeof createCallStore>;
+  const A = { id: 'fold-a', name: 'Orders API' };
+  const B = { id: 'fold-b', name: 'Billing' };
+  const filed: Record<string, { id: string; name: string } | null> = {
+    'sr-a1': A,
+    'sr-a2': A,
+    'sr-b': B,
+    'sr-loose': null,
+  };
+  const folderOf = new Map(
+    Object.entries(filed).flatMap(([id, folder]) =>
+      folder ? [[id, folder] as const] : [],
+    ),
+  );
+  const calls: { id: string; method: string; saved?: string }[] = [
+    { id: 'f1', method: 'GET', saved: 'sr-a1' },
+    { id: 'f2', method: 'POST', saved: 'sr-a2' },
+    { id: 'f3', method: 'GET', saved: 'sr-b' },
+    { id: 'f4', method: 'GET', saved: 'sr-loose' },
+    { id: 'f5', method: 'GET', saved: 'sr-deleted' },
+    { id: 'f6', method: 'GET' },
+  ];
+
+  beforeAll(async () => {
+    folderDb = await openTestDb();
+    folderStore = createCallStore(folderDb.db);
+    for (const [i, c] of calls.entries()) {
+      await folderStore.insertSend({
+        _id: c.id,
+        schemaVersion: 1,
+        sentAt: sentAt(20, 10 - i),
+        ...(c.saved ? { savedRequestId: c.saved } : {}),
+        request: {
+          method: c.method,
+          url: `http://folders.test/${c.id}`,
+          headers: [['host', 'folders.test']],
+          body: null,
+        },
+      });
+    }
+  });
+
+  afterAll(async () => {
+    await folderDb?.drop();
+  });
+
+  const search = (
+    query: Parameters<typeof store.searchCalls>[0],
+    of: ReadonlyMap<string, { id: string; name: string }> = folderOf,
+  ) => folderStore.searchCalls(query, new Set(), Promise.resolve(of));
+
+  test('a folder selects the calls sent from the saved requests in it', async () => {
+    expect(ids((await search({ folderIds: [A.id] })).calls)).toEqual([
+      'f1',
+      'f2',
+    ]);
+  });
+
+  test("'' selects calls with no saved request, a deleted one, or one in no folder", async () => {
+    expect(ids((await search({ folderIds: [''] })).calls)).toEqual([
+      'f4',
+      'f5',
+      'f6',
+    ]);
+  });
+
+  test('folders combine with OR, and with the saved-request filter with AND', async () => {
+    expect(ids((await search({ folderIds: [A.id, B.id] })).calls)).toEqual([
+      'f1',
+      'f2',
+      'f3',
+    ]);
+    expect(
+      ids(
+        (await search({ folderIds: [A.id], savedRequestIds: ['sr-a2'] })).calls,
+      ),
+    ).toEqual(['f2']);
+  });
+
+  test('the folder facet is labelled with folder names, counts under the other filters and ignores its own selection', async () => {
+    const found = await search({ folderIds: [B.id], methods: ['GET'] });
+    expect(ids(found.calls)).toEqual(['f3']);
+    expect(found.facets.folder).toEqual(
+      expect.arrayContaining([
+        { value: A.id, label: 'Orders API', count: 1 },
+        { value: B.id, label: 'Billing', count: 1 },
+        { value: '', label: 'No folder', count: 3 },
+      ]),
+    );
+    expect(found.facets.folder).toHaveLength(3);
+  });
+
+  // Third code review, S7: options by folder name, "No folder" last, whatever order the calls came in.
+  test('S7 — folder options are ordered by name, with "No folder" last', async () => {
+    const found = await search({});
+    expect(found.facets.folder.map((o) => o.label)).toEqual([
+      'Billing',
+      'Orders API',
+      'No folder',
+    ]);
+  });
+
+  test('moving a saved request to another folder moves its past calls in the result', async () => {
+    const moved = new Map(folderOf).set('sr-b', A);
+    expect(ids((await search({ folderIds: [A.id] }, moved)).calls)).toEqual([
+      'f1',
+      'f2',
+      'f3',
+    ]);
+    expect(ids((await search({ folderIds: [B.id] }, moved)).calls)).toEqual([]);
+  });
+
+  test('without a folder lookup every call is in no folder', async () => {
+    const found = await folderStore.searchCalls({ folderIds: [''] }, new Set());
+    expect(found.total).toBe(6);
+  });
+});

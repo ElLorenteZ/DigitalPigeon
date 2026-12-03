@@ -76,7 +76,7 @@ Milestone 1 (REST):
 - Export a request or a call as a curl command.
 
 After Milestone 1, towards the target design (`lz-roadmap` sets the order):
-- The sidebar has three tabs: Templates (directories), Saved (flat list, ADR 0001) and History.
+- The sidebar has three tabs: Templates (directories), Saved (folders, one level, ADR 0004) and History.
 - A "Responses to this request" strip, with each kept response selectable and deletable.
 - History search and filter screen: facets for method, environment and `Authorization` header with counts, a results table, resend and delete per row or for a selection.
 - Undo after delete.
@@ -123,6 +123,6 @@ These are not in the target design. They stay deferred until the author asks for
 | What happens when the database (MongoDB in Docker) is not running: block sending, or send and warn that the call is not recorded, or start the container from the app | Author decision. "Every send is recorded" points to blocking. | Milestone 1 plan |
 | Work laptop: which OS (Windows or Linux), and what IT approval requires (Node.js and Docker installed, a known publisher, a review) | Asking the work IT department | Work-laptop use; whether signing is needed |
 | On exact replay of a call whose stored token has expired, send the token as recorded or offer the current one | First real use of replay against a short-lived token | Replay behaviour detail |
-| ~~What separates a request template from a saved request beyond where it came from (imported from a spec or built by hand)~~ | **Decided 2026-11-22 (author).** A template opens into the form unlinked, as Edit of a call does; Save then makes a saved request from it. Templates are not edited in place; re-importing their spec replaces them. Templates come from imports and live in directories; saved requests are a flat list (ADR 0001). | — |
+| ~~What separates a request template from a saved request beyond where it came from (imported from a spec or built by hand)~~ | **Decided 2026-11-22 (author).** A template opens into the form unlinked, as Edit of a call does; Save then makes a saved request from it. Templates are not edited in place; re-importing their spec replaces them. Templates come from imports and live in directories; saved requests are a flat list (ADR 0001). Superseded 2026-11-30: saved requests are filed in folders the author creates, one level deep (ADR 0004). | — |
 | Code export in languages other than curl | A need arising after curl export is in use | — |
 | Order of the deferred milestones | `lz-roadmap` | `lz-roadmap` |

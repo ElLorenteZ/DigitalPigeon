@@ -215,3 +215,153 @@ test('a call sent with only a Cookie is labelled Cookie in the facet, the table 
   await expect(results()).toContainText('Cookie: session=abc123');
   await expect(results()).not.toContainText('Authorization: session');
 });
+
+// saved-request-folders, phase 3 (ADR 0004): the Folder facet selects the calls sent from the saved requests in a
+// folder; a call sent without a saved request is in no folder.
+test('the Folder facet shows only calls sent from saved requests in that folder', async () => {
+  const { window } = testApp;
+  const folderName = `Orders API ${Date.now().toString(36)}`;
+  await showSidebarTab(window, 'Saved');
+  await window.getByLabel('New folder name').fill(folderName);
+  await button('Add folder').click();
+  await expect(
+    window
+      .getByTestId('saved-requests')
+      .getByRole('region', { name: folderName, exact: true }),
+  ).toBeVisible();
+
+  // One call from a saved request in the folder, one from a form with no saved request.
+  await button('New').click();
+  await window.getByLabel('URL').fill(`${capture.url}/folder-filed`);
+  await window.getByLabel('Saved request name').fill('Filed');
+  await window
+    .getByLabel('Folder', { exact: true })
+    .selectOption({ label: folderName });
+  await button('Save').click();
+  await expect(window.getByTestId('saved-request-link')).toHaveText(
+    'Editing saved request: Filed',
+  );
+  await button('Send').click();
+  await expect(window.getByTestId('result')).toContainText('200');
+  await button('New').click();
+  await window.getByLabel('URL').fill(`${capture.url}/folder-loose`);
+  await button('Send').click();
+  await expect(window.getByTestId('result')).toContainText('200');
+
+  await showSidebarTab(window, 'History');
+  await searchBox().fill('/folder-');
+  await expect(resultRows()).toHaveCount(2);
+  await expect(facet('Folder', folderName)).toHaveAccessibleName(
+    new RegExp(`^${folderName}\\s*1$`),
+  );
+  await facet('Folder', folderName).check();
+  await expect(resultRows()).toHaveCount(1);
+  await expect(resultRows().first()).toContainText('/folder-filed');
+  await facet('Folder', folderName).uncheck();
+  await facet('Folder', 'No folder').check();
+  await expect(resultRows()).toHaveCount(1);
+  await expect(resultRows().first()).toContainText('/folder-loose');
+});
+
+// Third code review, S4: folder changes re-run an active search, so the Folder facet shows the folders as they are now.
+test('S4 — renaming a folder while a search is active updates the Folder facet', async () => {
+  const { window } = testApp;
+  const suffix = Date.now().toString(36);
+  const before = `Before ${suffix}`;
+  const after = `After ${suffix}`;
+  await showSidebarTab(window, 'Saved');
+  await window.getByLabel('New folder name').fill(before);
+  await button('Add folder').click();
+  const region = window
+    .getByTestId('saved-requests')
+    .getByRole('region', { name: before, exact: true });
+  await expect(region).toBeVisible();
+  await button('New').click();
+  await window.getByLabel('URL').fill(`${capture.url}/renamed-${suffix}`);
+  await window.getByLabel('Saved request name').fill(`Renamed ${suffix}`);
+  await window
+    .getByLabel('Folder', { exact: true })
+    .selectOption({ label: before });
+  await button('Save').click();
+  await expect(window.getByTestId('saved-request-link')).toHaveText(
+    `Editing saved request: Renamed ${suffix}`,
+  );
+  await button('Send').click();
+  await expect(window.getByTestId('result')).toContainText('200');
+
+  await showSidebarTab(window, 'History');
+  await searchBox().fill(`/renamed-${suffix}`);
+  await expect(resultRows()).toHaveCount(1);
+  await expect(facet('Folder', before)).toBeVisible();
+
+  await showSidebarTab(window, 'Saved');
+  await region.getByRole('button', { name: 'Rename', exact: true }).click();
+  await window.getByLabel(`Folder name for ${before}`).fill(after);
+  await button('Save name').click();
+  await expect(
+    window
+      .getByTestId('saved-requests')
+      .getByRole('region', { name: after, exact: true }),
+  ).toBeVisible();
+
+  await showSidebarTab(window, 'History');
+  await expect(facet('Folder', before)).toHaveCount(0);
+  await expect(facet('Folder', after)).toBeVisible();
+});
+
+// Fourth code review, T4: the chip names a folder that exists, even when no call in the result is in it.
+test('T4 — the Folder chip keeps the name of a folder that has no calls any more', async () => {
+  const { window } = testApp;
+  const suffix = Date.now().toString(36);
+  const name = `Emptied ${suffix}`;
+  await showSidebarTab(window, 'Saved');
+  await window.getByLabel('New folder name').fill(name);
+  await button('Add folder').click();
+  await expect(
+    window
+      .getByTestId('saved-requests')
+      .getByRole('region', { name, exact: true }),
+  ).toBeVisible();
+  await button('New').click();
+  await window.getByLabel('URL').fill(`${capture.url}/emptied-${suffix}`);
+  await window.getByLabel('Saved request name').fill(`Emptied ${suffix}`);
+  await window
+    .getByLabel('Folder', { exact: true })
+    .selectOption({ label: name });
+  await button('Save').click();
+  await expect(window.getByTestId('saved-request-link')).toHaveText(
+    `Editing saved request: Emptied ${suffix}`,
+  );
+  await button('Send').click();
+  await expect(window.getByTestId('result')).toContainText('200');
+
+  await showSidebarTab(window, 'History');
+  await searchBox().fill(`/emptied-${suffix}`);
+  await facet('Folder', name).check();
+  await expect(resultRows()).toHaveCount(1);
+  await expect(button(`Remove Folder ${name}`)).toBeVisible();
+
+  // The request leaves the folder, as from another tab; the folder stays, now with no calls. Adding a folder here
+  // reloads this tab's list, and the search re-runs (S4).
+  const listed = (await callOperation(window, channels.listSavedRequests)) as {
+    savedRequests: { id: string; name: string }[];
+  };
+  const id = listed.savedRequests.find((r) => r.name === name)?.id;
+  const got = (await callOperation(window, channels.getSavedRequest, id)) as {
+    savedRequest: { name: string; request: unknown };
+  };
+  await callOperation(window, channels.saveSavedRequest, {
+    id,
+    name: got.savedRequest.name,
+    request: got.savedRequest.request,
+    folderId: null,
+  });
+  await showSidebarTab(window, 'Saved');
+  await window.getByLabel('New folder name').fill(`Reload ${suffix}`);
+  await button('Add folder').click();
+  await expect(window.getByLabel('New folder name')).toHaveValue('');
+  await showSidebarTab(window, 'History');
+  await expect(resultRows()).toHaveCount(0);
+  await expect(button('Remove Folder Deleted folder')).toHaveCount(0);
+  await expect(button(`Remove Folder ${name}`)).toBeVisible();
+});

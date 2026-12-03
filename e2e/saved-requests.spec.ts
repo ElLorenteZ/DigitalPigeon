@@ -13,6 +13,7 @@ import {
   startCaptureServer,
 } from '../test-support/capture-server';
 import {
+  callOperation,
   chooseBodyType,
   containing,
   gate,
@@ -471,4 +472,464 @@ test('when two opens overlap, the form holds the later saved request', async () 
   await expect(window.getByTestId('saved-request-link')).toHaveText(
     'Editing saved request: Overlap second',
   );
+});
+
+// saved-request-folders, phase 1 (ADR 0004): a folder is created, a request saved into it is listed under it, and the
+// form shows the folder again when the request is reopened, also after a reload.
+test('create a folder, save a request into it, it is listed under the folder, and reopening it shows the folder', async () => {
+  const { window } = testApp;
+  const folderName = `Orders API ${randomBytes(3).toString('hex')}`;
+  const url = `${capture.url}/folder-orders`;
+  const inFolder = () =>
+    window
+      .getByTestId('saved-requests')
+      .getByRole('region', { name: folderName, exact: true })
+      .getByRole('listitem');
+
+  await showSidebarTab(testApp.window, 'Saved');
+  await window.getByLabel('New folder name').fill(folderName);
+  await button('Add folder').click();
+  await expect(window.getByLabel('New folder name')).toHaveValue('');
+
+  await button('New').click();
+  await window.getByLabel('URL').fill(url);
+  await window.getByLabel('Saved request name').fill('Filed order');
+  await window
+    .getByLabel('Folder', { exact: true })
+    .selectOption({ label: folderName });
+  await button('Save').click();
+  await showSidebarTab(testApp.window, 'Saved');
+  await expect(inFolder()).toHaveText([`Filed order — GET ${url}Delete`]);
+
+  // Reopened from an empty form, the select shows its folder.
+  await button('New').click();
+  await expect(window.getByLabel('Folder', { exact: true })).toHaveValue('');
+  await inFolder()
+    .getByRole('button', { name: /^Filed order/ })
+    .click();
+  await expect(
+    window.getByLabel('Folder', { exact: true }).locator('option:checked'),
+  ).toHaveText(folderName);
+
+  // A duplicate name is refused with a message, and nothing is added.
+  await window.getByLabel('New folder name').fill(folderName.toUpperCase());
+  await button('Add folder').click();
+  await expect(window.getByTestId('folder-error')).toContainText(
+    'already exists',
+  );
+
+  await window.reload();
+  await showSidebarTab(testApp.window, 'Saved');
+  await expect(inFolder()).toHaveText([`Filed order — GET ${url}Delete`]);
+  expect(errors).toEqual([]);
+});
+
+// saved-request-folders, phase 2: rename a folder; delete one holding two requests, which asks first and names the
+// count. Cancel keeps everything; Delete removes the folder and its requests, and a request outside it stays.
+test('rename a folder, and delete one with its saved requests after a confirmation naming how many', async () => {
+  const { window } = testApp;
+  const tag = randomBytes(3).toString('hex');
+  const first = `Billing ${tag}`;
+  const renamed = `Invoices ${tag}`;
+  const url = `${capture.url}/folder-billing`;
+  const folder = (name: string) =>
+    window
+      .getByTestId('saved-requests')
+      .getByRole('region', { name, exact: true });
+  const saveInto = async (name: string, folderName: string | null) => {
+    await button('New').click();
+    await window.getByLabel('URL').fill(url);
+    await window.getByLabel('Saved request name').fill(name);
+    if (folderName) {
+      await window
+        .getByLabel('Folder', { exact: true })
+        .selectOption({ label: folderName });
+    }
+    await button('Save').click();
+    await expect(window.getByTestId('saved-request-link')).toHaveText(
+      `Editing saved request: ${name}`,
+    );
+  };
+
+  await showSidebarTab(testApp.window, 'Saved');
+  await window.getByLabel('New folder name').fill(first);
+  await button('Add folder').click();
+  await saveInto(`In ${tag} one`, first);
+  await saveInto(`In ${tag} two`, first);
+  await saveInto(`Outside ${tag}`, null);
+  await showSidebarTab(testApp.window, 'Saved');
+  await expect(folder(first).getByRole('listitem')).toHaveCount(2);
+
+  // Rename keeps the requests in the folder.
+  await folder(first).getByRole('button', { name: 'Rename' }).click();
+  await window.getByLabel(`Folder name for ${first}`).fill(renamed);
+  await button('Save name').click();
+  await expect(folder(first)).toHaveCount(0);
+  await expect(folder(renamed).getByRole('listitem')).toHaveCount(2);
+
+  // Delete asks first: pressing it deletes nothing by itself, and Cancel changes nothing.
+  await folder(renamed).getByRole('button', { name: 'Delete folder' }).click();
+  await settle(window);
+  await expect(saved().filter({ hasText: `In ${tag}` })).toHaveCount(2);
+  const confirm = folder(renamed).getByTestId('folder-confirm');
+  await expect(confirm).toContainText(
+    `Delete folder ${renamed} and its 2 saved requests?`,
+  );
+  await confirm.getByRole('button', { name: 'Cancel' }).click();
+  await expect(confirm).toHaveCount(0);
+  await expect(folder(renamed).getByRole('listitem')).toHaveCount(2);
+
+  // Delete removes the folder and its two requests; the one outside stays, and the form is no longer linked.
+  await folder(renamed).getByRole('button', { name: 'Delete folder' }).click();
+  await confirm.getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(folder(renamed)).toHaveCount(0);
+  await expect(saved().filter({ hasText: `In ${tag}` })).toHaveCount(0);
+  await expect(saved().filter({ hasText: `Outside ${tag}` })).toHaveCount(1);
+  expect(errors).toEqual([]);
+});
+
+// saved-request-folders, review F2 (plan.md phase 1, revision 2): Save into a folder deleted since it was chosen is
+// refused with a message, the Folder select falls back to "No folder", and the form keeps what was typed.
+test('saving into a folder deleted meanwhile says so, resets the folder, and keeps the form', async () => {
+  const { window } = testApp;
+  const folderName = `Gone ${randomBytes(3).toString('hex')}`;
+  const url = `${capture.url}/folder-gone`;
+  await showSidebarTab(testApp.window, 'Saved');
+  await window.getByLabel('New folder name').fill(folderName);
+  await button('Add folder').click();
+  await button('New').click();
+  await window.getByLabel('URL').fill(url);
+  await window.getByLabel('Saved request name').fill('Into a gone folder');
+  await window
+    .getByLabel('Folder', { exact: true })
+    .selectOption({ label: folderName });
+
+  // The folder disappears behind the form's back.
+  const listed = (await callOperation(window, channels.listSavedRequests)) as {
+    folders: { id: string; name: string }[];
+  };
+  const id = listed.folders.find((f) => f.name === folderName)?.id;
+  expect(id).toBeTruthy();
+  await callOperation(window, channels.deleteSavedRequestFolder, id);
+
+  await button('Save').click();
+  await expect(window.getByTestId('saved-requests-error')).toHaveText(
+    'That folder no longer exists',
+  );
+  await expect(window.getByLabel('Folder', { exact: true })).toHaveValue('');
+  await expect(window.getByLabel('URL')).toHaveValue(url);
+  await expect(window.getByLabel('Saved request name')).toHaveValue(
+    'Into a gone folder',
+  );
+  await expect(saved().filter({ hasText: 'Into a gone folder' })).toHaveCount(
+    0,
+  );
+
+  // The select shows "No folder" either way; what the reset changes is the next Save, which now succeeds.
+  await button('Save').click();
+  await expect(window.getByTestId('saved-requests-error')).toHaveCount(0);
+  await showSidebarTab(testApp.window, 'Saved');
+  await expect(
+    window
+      .getByTestId('saved-requests')
+      .getByRole('region', { name: 'No folder', exact: true })
+      .getByRole('listitem')
+      .filter({ hasText: 'Into a gone folder' }),
+  ).toHaveCount(1);
+});
+
+// Code review CR1: a saved request moved to another folder elsewhere (another tab) stays there when this form, opened
+// before the move, saves an unrelated edit. Only a change of the Folder select files it.
+test('saving an edit keeps a folder change made elsewhere since the request was opened', async () => {
+  const { window } = testApp;
+  const tag = randomBytes(3).toString('hex');
+  const first = `First ${tag}`;
+  const second = `Second ${tag}`;
+  const url = `${capture.url}/folder-moved`;
+  const folder = (name: string) =>
+    window
+      .getByTestId('saved-requests')
+      .getByRole('region', { name, exact: true })
+      .getByRole('listitem');
+
+  await showSidebarTab(testApp.window, 'Saved');
+  for (const name of [first, second]) {
+    await window.getByLabel('New folder name').fill(name);
+    await button('Add folder').click();
+    await expect(window.getByLabel('New folder name')).toHaveValue('');
+  }
+  await button('New').click();
+  await window.getByLabel('URL').fill(url);
+  await window.getByLabel('Saved request name').fill(`Moved ${tag}`);
+  await window
+    .getByLabel('Folder', { exact: true })
+    .selectOption({ label: first });
+  await button('Save').click();
+  await expect(window.getByTestId('saved-request-link')).toHaveText(
+    `Editing saved request: Moved ${tag}`,
+  );
+
+  // Another tab moves it to the second folder.
+  const listed = (await callOperation(window, channels.listSavedRequests)) as {
+    savedRequests: { id: string; name: string }[];
+    folders: { id: string; name: string }[];
+  };
+  const id = listed.savedRequests.find((s) => s.name === `Moved ${tag}`)?.id;
+  const secondId = listed.folders.find((f) => f.name === second)?.id;
+  const got = (await callOperation(window, channels.getSavedRequest, id)) as {
+    savedRequest: { name: string; request: unknown };
+  };
+  await callOperation(window, channels.saveSavedRequest, {
+    id,
+    name: got.savedRequest.name,
+    request: got.savedRequest.request,
+    folderId: secondId,
+  });
+
+  // This form, still showing the first folder, saves an edit to the URL.
+  await window.getByLabel('URL').fill(`${url}?v=2`);
+  await button('Save').click();
+  await expect(window.getByTestId('saved-requests-error')).toHaveCount(0);
+  await showSidebarTab(testApp.window, 'Saved');
+  await expect(folder(second).filter({ hasText: `Moved ${tag}` })).toHaveCount(
+    1,
+  );
+  await expect(folder(first).filter({ hasText: `Moved ${tag}` })).toHaveCount(
+    0,
+  );
+});
+
+// Code review CR10: a folder error belongs to the action that failed; Cancel clears it.
+test('a failed rename shows why, and Cancel clears the message', async () => {
+  const { window } = testApp;
+  const tag = randomBytes(3).toString('hex');
+  await showSidebarTab(testApp.window, 'Saved');
+  for (const name of [`Keep ${tag}`, `Other ${tag}`]) {
+    await window.getByLabel('New folder name').fill(name);
+    await button('Add folder').click();
+    await expect(window.getByLabel('New folder name')).toHaveValue('');
+  }
+  const other = window
+    .getByTestId('saved-requests')
+    .getByRole('region', { name: `Other ${tag}`, exact: true });
+  await other.getByRole('button', { name: 'Rename' }).click();
+  await window.getByLabel(`Folder name for Other ${tag}`).fill(`keep ${tag}`);
+  await button('Save name').click();
+  await expect(window.getByTestId('folder-error')).toContainText(
+    'already exists',
+  );
+  // Typing another name clears the message (fifth code review, U6).
+  await window
+    .getByLabel(`Folder name for Other ${tag}`)
+    .fill(`Other renamed ${tag}`);
+  await expect(window.getByTestId('folder-error')).toHaveCount(0);
+  await window.getByLabel(`Folder name for Other ${tag}`).fill(`keep ${tag}`);
+  await button('Save name').click();
+  await expect(window.getByTestId('folder-error')).toContainText(
+    'already exists',
+  );
+  await other.getByRole('button', { name: 'Cancel' }).click();
+  await expect(window.getByTestId('folder-error')).toHaveCount(0);
+});
+
+// Third code review, S8: a second Enter while a rename is in flight does not send it again.
+test('S8 — Save name is unavailable while a rename is in flight, so a double Enter renames once', async () => {
+  const { window } = testApp;
+  const tag = randomBytes(3).toString('hex');
+  await showSidebarTab(testApp.window, 'Saved');
+  await window.getByLabel('New folder name').fill(`Twice ${tag}`);
+  await button('Add folder').click();
+  await expect(window.getByLabel('New folder name')).toHaveValue('');
+  const held = gate();
+  let calls = 0;
+  const stub = await stubOperation(
+    testApp.window,
+    channels.renameSavedRequestFolder,
+    async (_input, real) => {
+      calls += 1;
+      const answer = await real();
+      await held.wait();
+      return answer;
+    },
+  );
+  try {
+    await window
+      .getByTestId('saved-requests')
+      .getByRole('region', { name: `Twice ${tag}`, exact: true })
+      .getByRole('button', { name: 'Rename' })
+      .click();
+    const field = window.getByLabel(`Folder name for Twice ${tag}`);
+    await field.fill(`Once ${tag}`);
+    await field.press('Enter');
+    await field.press('Enter');
+    held.release();
+    await expect(
+      window
+        .getByTestId('saved-requests')
+        .getByRole('region', { name: `Once ${tag}`, exact: true }),
+    ).toBeVisible();
+    expect(calls).toBe(1);
+  } finally {
+    held.release();
+    await stub.restore();
+  }
+});
+
+// Second code review: changes made in another tab, simulated through the operations, while this form is open.
+test.describe('folders changed in another tab', () => {
+  const tag = () => randomBytes(3).toString('hex');
+  const inFolder = (name: string) =>
+    testApp.window
+      .getByTestId('saved-requests')
+      .getByRole('region', { name, exact: true })
+      .getByRole('listitem');
+  const addFolder = async (name: string) => {
+    await showSidebarTab(testApp.window, 'Saved');
+    await testApp.window.getByLabel('New folder name').fill(name);
+    await button('Add folder').click();
+    await expect(testApp.window.getByLabel('New folder name')).toHaveValue('');
+  };
+  const saveNew = async (name: string, folderName: string | null) => {
+    const { window } = testApp;
+    await button('New').click();
+    await window.getByLabel('URL').fill(`${capture.url}/other-tab`);
+    await window.getByLabel('Saved request name').fill(name);
+    if (folderName) {
+      await window
+        .getByLabel('Folder', { exact: true })
+        .selectOption({ label: folderName });
+    }
+    await button('Save').click();
+    await expect(window.getByTestId('saved-request-link')).toHaveText(
+      `Editing saved request: ${name}`,
+    );
+  };
+  const listed = async () =>
+    (await callOperation(testApp.window, channels.listSavedRequests)) as {
+      savedRequests: { id: string; name: string }[];
+      folders: { id: string; name: string }[];
+    };
+  const moveBehindTheForm = async (name: string, folderId: string | null) => {
+    const id = (await listed()).savedRequests.find((s) => s.name === name)?.id;
+    const got = (await callOperation(
+      testApp.window,
+      channels.getSavedRequest,
+      id,
+    )) as { savedRequest: { name: string; request: unknown } };
+    await callOperation(testApp.window, channels.saveSavedRequest, {
+      id,
+      name: got.savedRequest.name,
+      request: got.savedRequest.request,
+      folderId,
+    });
+  };
+
+  test('R1 — a chosen folder deleted elsewhere does not take an existing request out of its folder on Save', async () => {
+    const { window } = testApp;
+    const t = tag();
+    await addFolder(`Home ${t}`);
+    await addFolder(`Doomed ${t}`);
+    await saveNew(`Stays ${t}`, `Home ${t}`);
+    await window
+      .getByLabel('Folder', { exact: true })
+      .selectOption({ label: `Doomed ${t}` });
+    const doomed = (await listed()).folders.find(
+      (f) => f.name === `Doomed ${t}`,
+    )?.id;
+    await callOperation(window, channels.deleteSavedRequestFolder, doomed);
+    await button('Save').click();
+    await expect(window.getByTestId('saved-requests-error')).toHaveText(
+      'That folder no longer exists',
+    );
+    // The select shows the folder the request is still in (fifth code review, U5); Save leaves it there.
+    await expect(
+      window.getByLabel('Folder', { exact: true }).locator('option:checked'),
+    ).toHaveText(`Home ${t}`);
+    await button('Save').click();
+    await expect(window.getByTestId('saved-requests-error')).toHaveCount(0);
+    await showSidebarTab(window, 'Saved');
+    await expect(
+      inFolder(`Home ${t}`).filter({ hasText: `Stays ${t}` }),
+    ).toHaveCount(1);
+  });
+
+  test('R7 — deleting a folder unlinks the form from a request moved into it elsewhere', async () => {
+    const { window } = testApp;
+    const t = tag();
+    await addFolder(`Target ${t}`);
+    await saveNew(`Moved in ${t}`, null);
+    const target = (await listed()).folders.find(
+      (f) => f.name === `Target ${t}`,
+    )?.id as string;
+    await moveBehindTheForm(`Moved in ${t}`, target);
+    // This tab still lists the request under "No folder"; deleting the folder takes it.
+    await showSidebarTab(window, 'Saved');
+    const folder = window
+      .getByTestId('saved-requests')
+      .getByRole('region', { name: `Target ${t}`, exact: true });
+    await folder.getByRole('button', { name: 'Delete folder' }).click();
+    await folder
+      .getByTestId('folder-confirm')
+      .getByRole('button', { name: 'Delete', exact: true })
+      .click();
+    await expect(folder).toHaveCount(0);
+    await expect(window.getByTestId('saved-request-link')).toHaveCount(0);
+  });
+
+  test('R8 — opening a request filed elsewhere into a folder this tab does not list yet shows that folder', async () => {
+    const { window } = testApp;
+    const t = tag();
+    await saveNew(`Refiled ${t}`, null);
+    await callOperation(window, channels.createSavedRequestFolder, `New ${t}`);
+    const created = (await listed()).folders.find((f) => f.name === `New ${t}`)
+      ?.id as string;
+    await moveBehindTheForm(`Refiled ${t}`, created);
+    // This tab's list still shows it under "No folder", and has no option for the new folder.
+    await showSidebarTab(window, 'Saved');
+    await saved()
+      .filter({ hasText: `Refiled ${t}` })
+      .getByRole('button', { name: new RegExp(`^Refiled ${t}`) })
+      .click();
+    await expect(
+      window.getByLabel('Folder', { exact: true }).locator('option:checked'),
+    ).toHaveText(`New ${t}`);
+  });
+
+  // Fourth code review, T1: a Folder change made while a Save is in flight is a choice, and the next Save sends it.
+  test('T1 — a folder chosen while a Save is in flight is filed by the next Save', async () => {
+    const { window } = testApp;
+    const t = tag();
+    await addFolder(`First ${t}`);
+    await addFolder(`Second ${t}`);
+    await saveNew(`Chosen late ${t}`, `First ${t}`);
+    const save = await holdFirstAnswer(channels.saveSavedRequest);
+    await button('Save').click();
+    await window
+      .getByLabel('Folder', { exact: true })
+      .selectOption({ label: `Second ${t}` });
+    await save.release();
+    await save.restore();
+    await expect(button('Save')).toBeEnabled();
+    await button('Save').click();
+    await expect(window.getByTestId('saved-requests-error')).toHaveCount(0);
+    await showSidebarTab(window, 'Saved');
+    await expect(
+      inFolder(`Second ${t}`).filter({ hasText: `Chosen late ${t}` }),
+    ).toHaveCount(1);
+  });
+
+  // Fourth code review, T2: the select follows a move made elsewhere, once this tab's list is reloaded.
+  test('T2 — the Folder select follows a move made elsewhere when the list reloads', async () => {
+    const { window } = testApp;
+    const t = tag();
+    await addFolder(`Was ${t}`);
+    await addFolder(`Now ${t}`);
+    await saveNew(`Moved ${t}`, `Was ${t}`);
+    const now = (await listed()).folders.find((f) => f.name === `Now ${t}`)?.id;
+    await moveBehindTheForm(`Moved ${t}`, now ?? null);
+    await addFolder(`Reload ${t}`);
+    await expect(
+      window.getByLabel('Folder', { exact: true }).locator('option:checked'),
+    ).toHaveText(`Now ${t}`);
+  });
 });

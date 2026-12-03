@@ -18,6 +18,9 @@ image `digital-pigeon:0.0.1-alfa`, so daily use needs no Node on the host. Insid
 published only as `127.0.0.1:4380:4380`. It logs in with `DP_TOKEN` from `.env`. A container cannot reach APIs on the
 machine's own `127.0.0.1`/`localhost`, so the host server (`DP_PORT=4381 npm start`) stays the path for those.
 
+Revised 2026-12-03: the `app` service now uses the image published to Docker Hub,
+`lorentez/digitalpigeon:0.0.2-alfa` (also `:latest`); `docker compose up -d --build` still builds the local checkout.
+
 Revised 2026-11-11 (`decisions/0002-the-app-is-a-local-web-app-served-from-127-0-0-1.md`): the app was an unsigned local Electron
 package. The rows below that describe the Electron package are kept and marked as replaced.
 

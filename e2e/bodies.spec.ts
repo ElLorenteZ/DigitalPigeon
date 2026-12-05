@@ -18,6 +18,9 @@ import {
   showRequest,
   showSidebarTab,
   type TestApp,
+  expectFormBody,
+  fillBody,
+  requestBodyEditor,
 } from './support';
 import { channels } from '../src/shared/ipc-contract';
 
@@ -69,7 +72,7 @@ const fillTextRequest = async (
   await window.getByLabel('Method').selectOption(method);
   await window.getByLabel('URL').fill(`${capture.url}${path}`);
   await chooseBodyType(window, type);
-  await window.getByLabel('Body text').fill(text);
+  await fillBody(window, text);
 };
 
 const sendAndSeeNewRow = async () => {
@@ -116,15 +119,14 @@ test('T2.7 — a call with a body can be opened, replayed and edited, and the or
 
   await showCall(testApp.window);
   await button('Edit').click();
-  const bodyText = window.getByLabel('Body text');
-  await expect(bodyText).toHaveValue('{"item":"é"}');
+  await expectFormBody(window, '{"item":"é"}');
   await expect(bodyTypeButton(window, 'json')).toHaveAttribute(
     'aria-pressed',
     'true',
   );
-  await expect(bodyText).toBeInViewport();
+  await expect(requestBodyEditor(window)).toBeInViewport();
 
-  await bodyText.fill('{"item":"changed"}');
+  await fillBody(window, '{"item":"changed"}');
   await expect(history()).toHaveCount(before + 2);
   await sendAndSeeNewRow();
   expect(capture.requests[2]?.body.toString()).toBe('{"item":"changed"}');
@@ -461,12 +463,19 @@ test('a large typed body pages in the panel, replays the same bytes, and Edit an
   const editError = panel().getByTestId('call-edit-error');
   await expect(editError).toContainText('too large to edit');
   await expect(editError).toBeInViewport();
-  // The form is left alone.
-  await expect(testApp.window.getByLabel('Body text')).toHaveValue(text);
+  // The form is left alone: its URL here, and its body checked at the wire below.
+  await expect(testApp.window.getByLabel('URL')).toHaveValue(
+    `${capture.url}/large-request`,
+  );
 
   await showCall(testApp.window);
   await button('Copy call as curl').click();
   const curlError = panel().getByTestId('call-curl-error');
   await expect(curlError).toContainText('too long for a shell command');
   await expect(curlError).toBeInViewport();
+
+  // The refused Edit left the 2 MiB body in the form: sending it again sends the same bytes.
+  await showRequest(testApp.window);
+  await sendAndSeeNewRow();
+  expect(capture.requests.at(-1)?.body.toString()).toBe(text);
 });

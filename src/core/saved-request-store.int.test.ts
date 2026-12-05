@@ -74,7 +74,7 @@ describe('a saved request reads back as it was saved', () => {
     ['XML', { type: 'xml', text: '<a>ż</a>' }],
     [
       'text with a byte order mark and CRLF',
-      { type: 'text', text: '﻿line 1\r\nline 2' },
+      { type: 'text', text: '\uFEFFline 1\r\nline 2' },
     ],
     [
       'form rows',

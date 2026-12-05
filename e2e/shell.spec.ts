@@ -15,6 +15,8 @@ import {
   openEnvironments,
   showRequestTab,
   stubOperation,
+  expectFormBody,
+  fillBody,
 } from './support';
 
 let testApp: TestApp;
@@ -195,7 +197,7 @@ test('arrow keys on the body type do not throw away what was typed', async () =>
   const { window } = testApp;
   await showRequestTab(window, 'Body');
   await chooseBodyType(window, 'json');
-  await window.getByLabel('Body text').fill('{"kept":true}');
+  await fillBody(window, '{"kept":true}');
   await bodyTypeButton(window, 'json').focus();
   await window.keyboard.press('ArrowRight');
   await window.keyboard.press('ArrowRight');
@@ -204,7 +206,7 @@ test('arrow keys on the body type do not throw away what was typed', async () =>
     'aria-pressed',
     'true',
   );
-  await expect(window.getByLabel('Body text')).toHaveValue('{"kept":true}');
+  await expectFormBody(window, '{"kept":true}');
 });
 
 test('each call opened shows its response body first, whichever tab the last one was left on', async () => {

@@ -1,7 +1,7 @@
 ---
 produced-by: lz-roadmap
-current-milestone: M1
-updated: 2026-11-21
+current-milestone: M3
+updated: 2026-12-04
 target: ~/Documents/digital-pigeon.pen
 ---
 
@@ -17,8 +17,108 @@ it. The author's current instructions outrank this file (author, 2026-11-11).
 | 03 System States (rows 1–2 shipped behaviour; row 3: import failed, empty filter result, delete with undo) | M1 slices 8–9; import failed: M2 |
 | 04 History — Search, Filter, Resend | M1, slice 9 |
 | 05 Templates — Import OpenAPI / WSDL | M2 |
+| 06 Saved — Folders & Save (drawn 2026-12-04) | M3, slices 2 and 7 |
+| 07 Request Editors — Query, Headers, Form, Multipart (drawn 2026-12-04) | M3, slice 3 |
+| 08 Environments — Base addresses (drawn 2026-12-04) | M3, slice 6 |
+| 09 History — By request, Status filter, Environment scope (drawn 2026-12-04) | M3, slices 4, 6 and 7 |
+| 10 Edit & Resend — Editing a copy of a call (drawn 2026-12-04) | M3, slice 2 |
+| 11 System States — Saved, Environments, Status (drawn 2026-12-04) | M3, in the slice that owns each state |
 
-## Current: M1 — REST client that keeps every call
+Behaviour for screens 01–05 shipped in M1 and M2; their layout and styling did not fully follow. Screens 06–11 draw
+behaviour that shipped after M2 (saved-request folders, grouping, status filter, environment-aware history) and the
+editors the earlier screens left out. M3 aligns the rendered screens with all eleven.
+
+## Current: M3 — Screens aligned with the design
+
+Cut on 2026-12-04 at the author's request ("Prepare a roadmap for aligning the screens with pen.dev - high level").
+High level only: each slice is detailed by `lz-plan` in its own session. M1 and M2 stay open, waiting only on the
+author's judgement; M3 does not depend on them closing.
+
+**What is not in M3:** new behaviour. Each slice changes how an existing capability looks and is reached. Where the
+design shows behaviour the app does not have, the slice lists it under "decisions" and does not build it until the
+author decides. Recording, replay, storage and the wire stay untouched (`src/core/`, `src/server/`); a slice that
+needs a change there is re-cut.
+
+**Comparison, 2026-12-04.** Design read through the Pencil MCP; the app read from `src/renderer/app.tsx` (one
+5,072-line file) and the e2e screenshots in `archive/*/raw/` (21–23 Nov). The live app was not opened (token URL).
+
+| Area | Design | App today |
+|---|---|---|
+| Title bar | Environment pill (dot, name, base address) opening a menu: All environments, each environment, Manage environments… (01, 09) | Native `<select>` reading "All" plus a separate "Environments" button |
+| Environments | Modal dialog: rows with name, base address, selected marker, Save per edited row, delete, Add row, notes (08) | Inline panel under the title bar |
+| Save bar | One row above the request bar: folder picker, name, "Unsaved changes", New / Save as new / Save (06); unlinked marker when editing a copy (10) | Separate row of plain inputs and buttons (Name, Folder select, Save, Save as new, New) |
+| Request bar | Method dropdown and URL in one field; base address dimmed, path bright, query violet; icon curl button; Send with icon (01) | Method select, plain URL input, "Copy as curl" text button |
+| Request tabs | Body type picker on the tab row; body in a numbered, coloured editor (01) | Picker on its own "BODY" row; body is a textarea |
+| Query / Headers / Form / Multipart | Name/value tables with remove ×, "Add …" links, refused header marked in its row; parts with Text/File switch and file chip (07) | Fieldsets of bare inputs with "Remove" / "Add" buttons |
+| Response | Status pill, timer and size icons, Recorded chip with record id; chips with ×; tabs Body / Headers / Request as sent; Split by auth switch with auth key (01, 09) | Same data; no "Request as sent" tab in the workspace; no record id; plainer chips |
+| Edit & resend | Banner "Editing a copy of call #…" with "Open the call"; response area "Not sent yet" (10) | Form fills unlinked with no banner |
+| Call record | Breadcrumb only; Delete / Copy as curl / Edit & resend / Resend exactly with icons; chips for status, state, duration, sent time, env, auth; response column stacks headers then body (02) | "Back to the request" link and breadcrumb; Delete / Copy call as curl / Edit / Replay; sent time as a line; response column repeats status and uses tabs |
+| History sidebar | Search with ⌘K hint, facet dropdowns, status combo with chips, By request / By day segment, group rows with count pills, expanded group (01, 09) | Search box with "Filters" button, status combo, group and day lists in plainer rows |
+| Saved sidebar | Folder sections with chevrons, hover rename/delete, in-place delete confirmation, "New folder" field, empty state (06, 11) | Headings per folder with Rename / Delete buttons, list rows with Delete |
+| Search results | Facet checkboxes with counts, chips, table, row actions on hover, masked auth labels with a sub-label (04) | Same structure; row actions always shown; auth label unmasked |
+| Templates | Filter field, "Import OpenAPI / WSDL" and "Folder" buttons, tree with chevrons, source icons; import dialog with target directory picker (05) | Import button and tree without filter, chevrons or icons; dialog without target directory |
+| System states | Cards in 03 and 11 | Most states exist as text lines and `role="alert"` paragraphs |
+
+**Exit criteria** — observable:
+- [ ] Each of screens 01, 02, 04–10 has a screenshot of the app, taken from an e2e run on the seeded test database,
+  recorded beside the design in the slice's archive record, and the author has judged it aligned.
+- [ ] Every state card in screens 03 and 11 has a matching app state, shown in an e2e scenario or a screenshot.
+- [ ] The request body is edited in the numbered code editor, and sending it records the same bytes as the textarea
+  did (`send.int.test.ts` T1.2/T1.3 cases unchanged and green).
+- [ ] The full e2e suite passes, with no CSP violation recorded (`body-safety.spec.ts`).
+- [ ] No M1 or M2 exit criterion regresses: the unit, integration and e2e gates are green at every merged slice.
+- [ ] `src/renderer/app.tsx` no longer holds the components a slice changed: each slice moves what it touches into
+  files under `src/renderer/`.
+
+| # | Slice | Observable outcome | Screens | Status | Change |
+|---|---|---|---|---|---|
+| 1 | Body in the code editor | Typing a JSON or XML body happens in a numbered, coloured editor; the body type picker sits on the tab row; send, save, Edit and replay carry the same text as before | 01 | done 2026-12-05 (PR #18, not yet merged) | `body-code-editor` |
+| 2 | Request header: save bar, request bar, edit banner | One save bar (folder, name, unsaved marker, New / Save as new / Save), one request bar with the coloured URL and icon buttons; Edit of a call shows the "Editing a copy" banner and "Not sent yet"; a template opens with its source named | 01, 06, 10, 11 | later | — |
+| 3 | Query, headers, form and multipart editors | Name/value tables and the parts editor look like screen 07; a refused header is marked in its own row. Also moves `RequestForm`, `BodyEditor`, `RowsEditor` and `PartsEditor` out of `app.tsx` together (left there by `body-code-editor`, review F4: moving them apart makes two files import each other) | 07 | later | — |
+| 4 | Response panel | Response header, chips with ×, Body / Headers / Request as sent tabs, Split by auth switch and the "not in X" environment notice look like screens 01 and 09 | 01, 09, 11 | later | — |
+| 5 | Call record | Screen 02's action row, chip row, other responses and stacked response column; one way back (breadcrumb) | 02 | later | — |
+| 6 | Environment pill, menu and dialog | The title-bar pill opens the environment menu; "Manage environments…" opens the dialog of screen 08; the detected-environment state shows | 01, 08, 09, 11 | later | — |
+| 7 | History and Saved sidebars | History: search, filters, status combo, By request / By day, group rows as screens 01 and 09. Saved: folder sections, in-place confirmation, New folder, empty state as screens 06 and 11 | 01, 06, 09, 11 | later | — |
+| 8 | Search results table | Screen 04: facets, chips, table with hover actions, masked auth labels | 04 | later | — |
+| 9 | Templates tree and import dialog | Screen 05: filter, tree chevrons and icons, dialog layout | 05 | later | — |
+| 10 | System states sweep | Each remaining card of screens 03 and 11 (database down or not configured, server unreachable, in flight, not recorded, empty results, delete with undo) matches its app state; status bar and toasts match | 03, 11 | later | — |
+
+**Order rationale:**
+- Slice 1 first because it is the only slice with a technical unknown: the form's text has to live in an editable
+  Monaco model without changing what is sent (roadmap "Not ordered yet" item, from `workspace-shell` review F2).
+  Slice 3b showed Monaco errors that only appeared inside this app's renderer; they should surface before the rest of
+  the request area is rebuilt around the editor.
+- Slices 2–4 next: the workspace is the screen in use most of the time, and slices 2 and 3 share the request form.
+  Slice 2 before 3 because the tab row and save bar frame the editors.
+- Slice 5 after 4: the call record reuses the response pieces slice 4 restyles.
+- Slice 6 after the workspace: the pill and menu are independent, but the dialog replaces a panel that pushes the
+  workspace down, and its e2e journeys (`environments.spec.ts`, `environment-history.spec.ts`) are easier to port once
+  the workspace is stable.
+- Slices 7–9 are independent sidebars and tables, ordered by use: History and Saved daily, search often, import rarely.
+- Slice 10 last: most states change inside earlier slices; this one catches what is left and checks 03 and 11 as a
+  whole.
+- Each slice moves the components it changes out of `app.tsx`. A separate "split the file" slice would show nothing
+  and is not cut.
+
+**Decisions needed before the slice that needs them** (the design shows behaviour the app does not have):
+- Slice 2: are keyboard shortcuts wanted? Not drawn on the request bar; screens 01 and 04 draw a ⌘K hint on search.
+- Slice 5: drop "Back to the request" in favour of the breadcrumb, as screen 02 draws.
+- Slice 7: History's facet dropdowns (Method, Environment, Auth header) in the sidebar, as screen 01 draws, or keep
+  the "Filters" button that opens search. And whether ⌘K focuses search.
+- Slice 8: the auth facet's sub-label ("staging · service token") has no stored source. Derive it (environment and
+  scheme) or drop it.
+- Slice 9: the "Folder" button and the "Target directory" picker are template features that were never built
+  (templates are filed by their source; M2 decision of 2026-11-22). Build them or remove them from screen 05.
+- Before slice 8: screen 04's URL column overlaps the Environment column in the design; fix the design first.
+- Any slice touching the status bar: the design reads "v0.1 · M1"; the app's version is `0.0.2-alfa`.
+
+**Calibration:** `workspace-shell` (screens 01–02 shell, renderer only) took one day, most of it porting 43 e2e
+journeys to the new structure, and its code review found 10 issues. Slices 7–9 of M1 took under a day each with 9–10
+review findings each. Expect about one day per slice and one code-review pass each; slice 1 carries Monaco's unknowns
+and may take two. e2e locators that use labels and roles are the main cost of every restyle: keep accessible names
+stable where the design allows, and port the specs inside the slice that changes them.
+
+## M1 — REST client that keeps every call (open: waits on the author's judgement)
 
 Appetite: about 2 weeks, sized to replace Postman/Insomnia for REST work (`shape-notes.md`). Re-cut on 2026-11-11 to
 the target design: slices 6–9 replace the former slices 6 (find calls) and 7 (delete and retention). The appetite is
@@ -246,8 +346,7 @@ Not in the target design. Order is set when the author asks for them.
   summary on each query. Push the facet and date filters into MongoDB, and load completions only for the calls
   returned. Together with a stored, indexed `request.path` (from `responses-strip`), this replaces `listResponses`'s
   `$regex` scan.
-- **Editable request body in the code editor** (from `workspace-shell` review F2): screen 01 shows the request body
-  in a numbered editor; the form keeps a textarea. Needs the form's text state to live with an editable Monaco model.
+- ~~**Editable request body in the code editor**~~ — moved to M3 slice 1 on 2026-12-04.
 - **Harden the per-launch token against other software on the same machine** (author decision 2026-11-20, after
   `/code-review` of `local-web-app`, findings 4 and 6). Cookies are not isolated by port, so every 127.0.0.1 server
   the browser visits receives `dp_<port>=<token>`. The token URL also appears in stdout and in the browser-launch

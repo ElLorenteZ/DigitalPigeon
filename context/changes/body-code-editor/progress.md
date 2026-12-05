@@ -461,8 +461,8 @@ after the first edit; each fix has a scenario shown red without it.
 
 ## Second code review follow-up — 2026-12-05
 
-**Executor:** lz-build
-**Status:** done
+- **Executor:** lz-build
+- **Status:** done
 
 **Source:** second `/code-review` pass, 2026-12-04: no blocking findings, five nits. Author: apply 1–3 and the
 comment for 5; accept 4 and 5.
@@ -511,8 +511,8 @@ PASS — no production behaviour changed; the empty-body path of the helper now 
 
 ## Literal BOM cleanup — 2026-12-05
 
-**Executor:** lz-build
-**Status:** done
+- **Executor:** lz-build
+- **Status:** done
 
 **Source:** standing rule "Write invisible characters in source as escapes" (`lessons.md`, promoted 2026-12-05).
 Author: "fix all 7 now".

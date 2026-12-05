@@ -72,7 +72,7 @@ needs a change there is re-cut.
 
 | # | Slice | Observable outcome | Screens | Status | Change |
 |---|---|---|---|---|---|
-| 1 | Body in the code editor | Typing a JSON or XML body happens in a numbered, coloured editor; the body type picker sits on the tab row; send, save, Edit and replay carry the same text as before | 01 | built 2026-12-04, awaiting review | `body-code-editor` |
+| 1 | Body in the code editor | Typing a JSON or XML body happens in a numbered, coloured editor; the body type picker sits on the tab row; send, save, Edit and replay carry the same text as before | 01 | done 2026-12-05 (PR #18, not yet merged) | `body-code-editor` |
 | 2 | Request header: save bar, request bar, edit banner | One save bar (folder, name, unsaved marker, New / Save as new / Save), one request bar with the coloured URL and icon buttons; Edit of a call shows the "Editing a copy" banner and "Not sent yet"; a template opens with its source named | 01, 06, 10, 11 | later | — |
 | 3 | Query, headers, form and multipart editors | Name/value tables and the parts editor look like screen 07; a refused header is marked in its own row. Also moves `RequestForm`, `BodyEditor`, `RowsEditor` and `PartsEditor` out of `app.tsx` together (left there by `body-code-editor`, review F4: moving them apart makes two files import each other) | 07 | later | — |
 | 4 | Response panel | Response header, chips with ×, Body / Headers / Request as sent tabs, Split by auth switch and the "not in X" environment notice look like screens 01 and 09 | 01, 09, 11 | later | — |

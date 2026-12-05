@@ -1,11 +1,11 @@
 ---
 change_id: body-code-editor
 title: Edit the request body in the numbered code editor, with the body type picker on the tab row
-status: new
+status: closed
 ticket: null
 created: 2026-12-04
-updated: 2026-12-04
-closed: null
+updated: 2026-12-05
+closed: 2026-12-05
 produced-by: lz-change
 ---
 
@@ -49,3 +49,5 @@ screens with pen.dev - high level"):
   unregistered-service errors inside this app's renderer that a console-only listener missed; the CSP and zod
   `jitless` constraints apply (AGENTS.md "Not obvious from the code").
 - Exit check for M3 that this change carries: `send.int.test.ts` T1.2/T1.3 cases unchanged and green.
+- Outcome (closed 2026-12-05): 5 of 5 phases verified; review verdict merge-with-fixes, fix-now findings F1–F3 fixed
+  and two `/code-review` passes applied; F4–F6 accepted. PR #18 open into `main`, not yet merged.

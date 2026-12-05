@@ -13,6 +13,7 @@ import {
   rowName,
   showRequest,
   showSidebarTab,
+  expectFormBody,
 } from './support';
 
 let capture: CaptureServer;
@@ -107,9 +108,7 @@ test('a template opens into the form and sends to the active environment', async
     .click();
   await expect(window.getByLabel('Method')).toHaveValue('POST');
   await expect(window.getByLabel('URL')).toHaveValue('/orders');
-  await expect(window.getByLabel('Body text')).toHaveValue(
-    '{\n  "sku": "PGN-01"\n}',
-  );
+  await expectFormBody(window, '{\n  "sku": "PGN-01"\n}');
   capture.respondWith({ status: 201, body: Buffer.from('made') });
   await button('Send').click();
   await expect(window.getByTestId('result')).toContainText('201');
@@ -213,9 +212,7 @@ test('a WSDL is previewed by port, generated as SOAP templates, and one sends an
     .click();
   await expect(window.getByLabel('Method')).toHaveValue('POST');
   await expect(window.getByLabel('URL')).toHaveValue(`${capture.url}/billing`);
-  await expect(window.getByLabel('Body text')).toHaveValue(
-    /<tns:CreateInvoice>/,
-  );
+  await expectFormBody(window, /<tns:CreateInvoice>/);
   capture.respondWith({ status: 200, body: Buffer.from('<ok/>') });
   await button('Send').click();
   await expect(window.getByTestId('result')).toContainText('200');

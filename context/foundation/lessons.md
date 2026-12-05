@@ -1,7 +1,7 @@
 ---
 produced-by: lz-lessons
-updated: 2026-12-02
-standing-rules: 5
+updated: 2026-12-05
+standing-rules: 6
 ---
 
 # Lessons
@@ -107,6 +107,27 @@ demand and binds nothing.
 - **Promoted:** 2026-12-02. The 2026-11-07 observation named this as the incident that would justify the rule.
 - **Check:** `review.md`'s `delegated-to` names a `/code-review` pass run after the last fix round, or lists the fixes
   that no pass covered, with the author's decision to stop.
+
+### Write invisible characters in source as escapes
+
+- **Rule:** In source and test files, write a byte order mark and other characters that do not render (zero-width
+  spaces and joiners, non-breaking spaces) as escapes, such as `'\uFEFF'`, never as the literal character. After a
+  tool writes or formats such a file, search it for the literal bytes.
+- **Because:** A literal U+FEFF looks the same as no character in editors, diffs and review, and it passes typecheck,
+  lint and tests. A reader cannot tell a test about a BOM from a test about plain text, and an editor that strips
+  the character silently changes the test. In this project such characters have come from more than one source: a
+  formatter rewriting escapes and an agent's file writes.
+- **Incidents:** editor-and-formatting (2026-11-08: `oxfmt --write` turned escapes in `src/core/body-format.test.ts`
+  into 4 literal U+FEFF characters, review F7, accepted; the same change left 2 in `src/renderer/app.tsx`),
+  saved-requests-and-environments (commit 41d00ed: 1 literal U+FEFF in `src/core/saved-request-store.int.test.ts:77`,
+  not noticed by its review), body-code-editor (2026-12-04: the agent's Write tool put literal U+FEFF into
+  `body-text.ts`, `body-text.test.ts` and `e2e/body-editor.spec.ts`; caught by a byte search and replaced). Different
+  mechanisms: a formatter, and file writes in two changes.
+- **Promoted:** 2026-12-05. On that date `oxfmt` (the version installed) kept a `'\uFEFF'` escape unchanged when it
+  formatted `body-text.ts`, so the formatter's part may no longer apply.
+- **Check:** `LC_ALL=C grep -rln $'\xef\xbb\xbf' src e2e test-support` prints nothing. The 7 older literals in
+  `app.tsx`, `body-format.test.ts` and `saved-request-store.int.test.ts` were replaced in body-code-editor on
+  2026-12-05; the check was clean after that.
 
 ## Observation log
 
@@ -347,3 +368,24 @@ times of 6 to 7 minutes against the usual 1.6 to 1.7. Both specs passed alone, a
 recorded occurrence. It may generalise to any e2e run on a loaded machine: record the load average with the run, and
 re-run a failure outside the change alone before treating it as a defect.
 Source: `context/archive/saved-request-folders/raw/progress.md`, phase 4 verification.
+
+### 2026-12-04 — A test helper changed the text it typed into the code editor
+
+body-code-editor: `fillBody` typed multi-line text with `keyboard.insertText`, and Monaco auto-indented the lines
+and auto-closed brackets, so the editor held different text from what the test asked for. Every spec passed because
+none typed a multi-line body. Fixed by pasting text that has line breaks and by checking, inside the helper, that the
+editor shows the text asked for. First occurrence of a helper that alters its input. Related to the 2026-11-06 entry
+"A test named for a behaviour passed with that behaviour broken", but the mechanism differs: there the test data did
+not tell the two behaviours apart; here the helper changed the data. A second helper that enters input into an
+editor or field without checking what arrived would justify a rule: a helper that enters input checks the input as
+shown.
+Source: `context/changes/body-code-editor/progress.md` phase 5; `review.md`, Lessons candidates.
+
+### 2026-12-04 — No sanctioned way to run e2e checks against the dev server
+
+body-code-editor: a check that needed React StrictMode (development only) ran `npm run dev` by hand with
+`DP_MONGO_DB=dp_test_a8_devcheck` and a throwaway spec, because `launchWithTestDatabase()` starts only the built
+server. The purpose of the AGENTS.md rule held: a `dp_test_*` database, the history database untouched, and the
+database dropped by the next integration run. First occurrence. A second dev-mode check would justify a launcher
+option for the dev server rather than a rule.
+Source: `context/changes/body-code-editor/review.md` F5; `progress.md` phase 3, "Dev-mode check (A8)".

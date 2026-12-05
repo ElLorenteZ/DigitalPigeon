@@ -602,6 +602,36 @@ pre {
   margin-bottom: 14px;
 }
 
+/* Screen 01: the request's tabs and the body type share one row; the picker sits at its right end. */
+.tab-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  border-bottom: 1px solid var(--border);
+  margin-top: 14px;
+  margin-bottom: 14px;
+}
+
+.tab-row .tabs {
+  border-bottom: none;
+  margin: 0;
+}
+
+.tab-row .body-type {
+  align-self: center;
+  margin: 0 0 0 auto;
+}
+
+.body-type button {
+  font-size: 11px;
+  min-height: 22px;
+  padding: 0 9px;
+}
+
+.body-type[hidden] {
+  display: none;
+}
+
 .tabs [role='tab'] {
   background: none;
   border: none;
@@ -661,6 +691,18 @@ textarea {
   border: 1px solid var(--border);
   border-radius: 8px;
   overflow: hidden;
+}
+
+/* Screen 01's request body: a numbered editor about eleven lines tall. A fixed height keeps Monaco's automatic
+   layout from resizing against the main pane's scrollbar (archive/workspace-shell, Surprises). */
+.request-body-editor {
+  height: 11rem;
+}
+
+.body-line-break-note {
+  color: var(--warn);
+  font-size: 12px;
+  margin: 8px 0 0;
 }
 
 /* The name row sits above the URL bar; without a margin the two boxes touch. */

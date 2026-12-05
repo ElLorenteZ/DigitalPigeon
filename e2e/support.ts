@@ -354,6 +354,66 @@ export async function chooseBodyType(page: Page, type: string): Promise<void> {
   );
 }
 
+/** The request form's body editor (Monaco), shown for JSON, XML and Text bodies. */
+export const requestBodyEditor = (page: Page): Locator =>
+  page.getByTestId('request-body-editor');
+
+/**
+ * Replaces the request body's text. Monaco takes input through Chrome's EditContext (`.native-edit-context`), not a
+ * form control, so `fill` does not apply. `keyboard.insertText` slows faster than the text grows and crashes the tab
+ * at 100,000 characters, so long text goes in as a paste event: the editor's own paste path, with no test hook in the
+ * app and the system clipboard untouched (context/changes/body-code-editor/spike-editable-monaco.md). Text with a
+ * line break is pasted too: typed, it gets Monaco's auto-indent after each line break and auto-closed brackets, so
+ * the editor would hold something other than `text`; a paste is inserted as given. The editor is focused with a
+ * locator click, which scrolls it into view; a click at a computed point can land off-screen.
+ */
+export async function fillBody(page: Page, text: string): Promise<void> {
+  const editor = requestBodyEditor(page);
+  await editor.locator('.view-lines').click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.press('Delete');
+  if (text === '') {
+    await expectBodyText(editor, '');
+    return;
+  }
+  if (text.length < 5_000 && !/[\r\n]/.test(text)) {
+    await page.keyboard.insertText(text);
+  } else {
+    await pasteInto(editor, text);
+  }
+  // What the editor draws must be what was asked for. Checked for short text whose lines do not wrap, since the
+  // editor draws only the lines in view and wraps long ones.
+  const lines = text.split(/\r\n|\r|\n/);
+  if (text.length < 5_000 && lines.every((line) => line.length <= 80)) {
+    await expectBodyText(editor, lines.join('\n'));
+  }
+}
+
+async function pasteInto(editor: Locator, text: string): Promise<void> {
+  await editor.evaluate((host, pasted) => {
+    const input = host.querySelector<HTMLElement>('.native-edit-context');
+    if (!input) throw new Error('no .native-edit-context in the body editor');
+    input.focus();
+    const data = new DataTransfer();
+    data.setData('text/plain', pasted);
+    input.dispatchEvent(
+      new ClipboardEvent('paste', {
+        clipboardData: data,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  }, text);
+}
+
+/** The request body as the editor draws it, line by line; for short bodies (long ones are checked at the wire). */
+export const expectFormBody = (page: Page, expected: string | RegExp) =>
+  typeof expected === 'string'
+    ? expectBodyText(requestBodyEditor(page), expected)
+    : expect
+        .poll(async () => (await bodyLines(requestBodyEditor(page))).join('\n'))
+        .toMatch(expected);
+
 /** A history row's whole call (method, URL, outcome, time) is its button's accessible name. */
 export const rowName = (row: Locator): Locator =>
   row.getByRole('button').first();

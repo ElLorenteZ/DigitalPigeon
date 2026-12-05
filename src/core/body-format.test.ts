@@ -127,7 +127,7 @@ describe('JSON', () => {
   });
 
   test('a byte order mark at the start is kept', () => {
-    expect(format('json', '﻿{"a":1}')).toBe('﻿{\n  "a": 1\n}');
+    expect(format('json', '\uFEFF{"a":1}')).toBe('\uFEFF{\n  "a": 1\n}');
   });
 
   test('an empty body and a scalar body', () => {
@@ -164,7 +164,7 @@ describe('JSON', () => {
 
   test.each([
     '{"a":1,"b":[1,{"c":"d \\" ,"}],"e":{}}',
-    '﻿ [ {"x": "y\\\\"} , [] , 12345678901234567890 ]',
+    '\uFEFF [ {"x": "y\\\\"} , [] , 12345678901234567890 ]',
     '{"a":1,,]',
   ])('the same output for %j split at every position', (input) => {
     everySplit('json', input);
@@ -229,7 +229,7 @@ describe('XML', () => {
   });
 
   test('a byte order mark at the start is kept', () => {
-    expect(format('xml', '﻿<a/>')).toBe('﻿<a/>');
+    expect(format('xml', '\uFEFF<a/>')).toBe('\uFEFF<a/>');
   });
 
   test('an empty body', () => {
@@ -258,7 +258,7 @@ describe('XML', () => {
 
   test.each([
     '<?xml version="1.0"?>\n<a x="1>2">\n <b/> <c>t e</c><!-- c > --><![CDATA[ ]]> ]]></a>',
-    '﻿<!DOCTYPE r [<!ENTITY e "v>">]><r a=\'/\'>x</r>',
+    '\uFEFF<!DOCTYPE r [<!ENTITY e "v>">]><r a=\'/\'>x</r>',
     '<a><b></a>',
   ])('the same output for %j split at every position', (input) => {
     everySplit('xml', input);

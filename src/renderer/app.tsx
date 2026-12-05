@@ -1,15 +1,7 @@
 // Renderer: request form, response view, history list, database status.
 // Request and response bodies are untrusted input: rendered as text only, never as HTML (AGENTS.md).
-// Before the editor API: the JSON language loads this module lazily, and the editor contributions it imports register
-// their services as they load. Loaded after the first editor exists, five of them throw "depends on UNKNOWN service";
-// loaded here, they register in time (plan.md, A10).
-import 'monaco-editor/internal/common/workers.js';
-import * as monaco from 'monaco-editor/editor/editor.api.js';
-import EditorWorker from 'monaco-editor/editor/editor.worker.js?worker';
-import JsonWorker from 'monaco-editor/language/json/json.worker.js?worker';
-// Only the JSON and XML languages.
-import { jsonDefaults } from 'monaco-editor/language/json/monaco.contribution.js';
-import 'monaco-editor/languages/definitions/xml/register.js';
+import { monaco, setModel, useBodyEditor } from './monaco';
+import { BodyTextEditor } from './request/body-text-editor';
 import {
   Component,
   type ErrorInfo,
@@ -77,31 +69,6 @@ import {
   type SendInput,
   type SendResult,
 } from '../shared/ipc-contract';
-
-// Monaco's workers load as bundled files from the server's own origin, which script-src 'self' admits.
-// With no getWorker, the editor worker falls back to a blob: URL, which the CSP blocks (plan.md, A2). Once
-// getWorker exists Monaco uses it for every label, so the JSON worker is created here too.
-self.MonacoEnvironment = {
-  getWorker: (_workerId, label) =>
-    label === 'json' ? new JsonWorker() : new EditorWorker(),
-};
-
-// JSON keeps its highlighting and nothing else. A body read a page at a time is an unfinished document until its
-// last page, so diagnostics would mark valid JSON as invalid, and every worker feature would re-parse the whole
-// model after each page (code review, finding 4). A shown body is read-only, so the editing features add nothing.
-jsonDefaults.setDiagnosticsOptions({ validate: false });
-jsonDefaults.setModeConfiguration({
-  tokens: true,
-  documentFormattingEdits: false,
-  documentRangeFormattingEdits: false,
-  completionItems: false,
-  hovers: false,
-  documentSymbols: false,
-  colors: false,
-  foldingRanges: false,
-  diagnostics: false,
-  selectionRanges: false,
-});
 
 type Row = [string, string];
 type Method = SendInput['method'];
@@ -1386,6 +1353,7 @@ export function App() {
               />
               <RequestForm
                 form={form}
+                replaced={formIdentity.current}
                 onChange={changeForm}
                 canSend={canSend}
                 inFlight={inFlight}
@@ -1729,39 +1697,59 @@ function bodyOfType(type: BodyInput['type'], current: BodyInput): BodyInput {
   return { type, text: 'text' in current ? current.text : '' };
 }
 
-function BodyEditor({
+// The body type sits on the request's tab row, as screen 01 draws it. Pressed buttons, not radios: an arrow key on a
+// radio changes the type, and the body with it (code review of workspace-shell, 4). It stays rendered on the other
+// tabs and is hidden, so its state can be read while the form is out of view (e2e/multipart-edit-failures.spec.ts).
+function BodyTypePicker({
   body,
+  hidden,
   onChange,
 }: {
   body: BodyInput;
+  hidden: boolean;
   onChange: (body: BodyInput) => void;
 }) {
   return (
-    <fieldset className="body-editor-fields">
-      <legend>Body</legend>
-      {/* Pressed buttons, not radios: an arrow key on a radio changes the type, and the body with it (code review of
-          workspace-shell, 4). */}
-      <div role="group" aria-label="Body type" className="segment">
-        {BODY_TYPES.map(([type, label]) => (
-          <button
-            key={type}
-            type="button"
-            data-type={type}
-            aria-pressed={body.type === type}
-            onClick={() => {
-              if (body.type !== type) onChange(bodyOfType(type, body));
-            }}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+    <div
+      role="group"
+      aria-label="Body type"
+      className="segment body-type"
+      hidden={hidden}
+    >
+      {BODY_TYPES.map(([type, label]) => (
+        <button
+          key={type}
+          type="button"
+          data-type={type}
+          aria-pressed={body.type === type}
+          onClick={() => {
+            if (body.type !== type) onChange(bodyOfType(type, body));
+          }}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function BodyEditor({
+  body,
+  replaced,
+  onChange,
+}: {
+  body: BodyInput;
+  replaced: number;
+  onChange: (body: BodyInput) => void;
+}) {
+  return (
+    <fieldset className="body-editor-fields" aria-label="Body">
       {'text' in body ? (
-        <textarea
-          aria-label="Body text"
-          rows={8}
-          value={body.text}
-          onChange={(e) => onChange({ ...body, text: e.target.value })}
+        <BodyTextEditor
+          text={body.text}
+          language={body.type === 'text' ? 'plaintext' : body.type}
+          replaced={replaced}
+          onText={(text) => onChange({ ...body, text })}
         />
       ) : null}
       {body.type === 'form' ? (
@@ -2339,6 +2327,7 @@ function EnvironmentsEditor({
 
 function RequestForm({
   form,
+  replaced,
   onChange,
   canSend,
   inFlight,
@@ -2347,6 +2336,8 @@ function RequestForm({
   onCopyCurl,
 }: {
   form: Form;
+  /** formIdentity: changes when the form is replaced, not when it is typed in. */
+  replaced: number;
   onChange: (form: Form) => void;
   canSend: boolean;
   inFlight: boolean;
@@ -2405,20 +2396,27 @@ function RequestForm({
           </button>
         )}
       </div>
-      <div role="tablist" aria-label="Request" className="tabs">
-        {tabs.map(([id, label, count]) => (
-          <button
-            key={id}
-            type="button"
-            role="tab"
-            id={`request-tab-${id}`}
-            aria-selected={tab === id}
-            aria-controls={`request-panel-${id}`}
-            onClick={() => setTab(id)}
-          >
-            {label} <span className="count">{count}</span>
-          </button>
-        ))}
+      <div className="tab-row">
+        <div role="tablist" aria-label="Request" className="tabs">
+          {tabs.map(([id, label, count]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              id={`request-tab-${id}`}
+              aria-selected={tab === id}
+              aria-controls={`request-panel-${id}`}
+              onClick={() => setTab(id)}
+            >
+              {label} <span className="count">{count}</span>
+            </button>
+          ))}
+        </div>
+        <BodyTypePicker
+          body={body}
+          hidden={tab !== 'body'}
+          onChange={(next) => onChange({ ...form, body: next })}
+        />
       </div>
       <div
         role="tabpanel"
@@ -2452,6 +2450,7 @@ function RequestForm({
       >
         <BodyEditor
           body={body}
+          replaced={replaced}
           onChange={(next) => onChange({ ...form, body: next })}
         />
       </div>
@@ -3393,7 +3392,7 @@ function InlineBodyText({
         testId={testId}
         kind={kind}
         view={view}
-        bom={text.startsWith('﻿')}
+        bom={text.startsWith('\uFEFF')}
         onChange={setView}
       />
       <MonacoBody
@@ -3458,84 +3457,6 @@ function BodyViewLabel({
       </button>
     </div>
   );
-}
-
-// Read-only Monaco: links off, so nothing in a body opens a page; lines wrap, because Monaco stops drawing a
-// long line at "Show more" and a minified body is one line (spike-monaco.md). The editor scrolls inside a
-// fixed-height area, so a long body does not push History down the page. `onCreate` runs for each editor
-// created, including StrictMode's second mount, so a caller can give it a model.
-function useBodyEditor(
-  host: React.RefObject<HTMLDivElement | null>,
-  onCreate: (editor: monaco.editor.IStandaloneCodeEditor) => void = () => {},
-) {
-  const editor = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
-  const created = useRef(onCreate);
-  created.current = onCreate;
-  useEffect(() => {
-    const instance = monaco.editor.create(host.current as HTMLDivElement, {
-      theme: definePigeonTheme(),
-      fontFamily:
-        "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace",
-      fontSize: 12,
-      model: null,
-      readOnly: true,
-      links: false,
-      wordWrap: 'on',
-      automaticLayout: true,
-      minimap: { enabled: false },
-      scrollBeyondLastLine: false,
-    });
-    editor.current = instance;
-    created.current(instance);
-    return () => {
-      instance.getModel()?.dispose();
-      instance.dispose();
-      editor.current = null;
-    };
-  }, [host]);
-  return editor;
-}
-
-// Replaces the editor's model, disposing the old one.
-function setModel(
-  editor: monaco.editor.IStandaloneCodeEditor,
-  text: string,
-  language: string,
-) {
-  const previous = editor.getModel();
-  editor.setModel(monaco.editor.createModel(text, language));
-  previous?.dispose();
-}
-
-// The editor in the design's colours (slice 6): surface background, muted gutter, accent-tinted strings.
-let pigeonThemeDefined = false;
-function definePigeonTheme(): string {
-  if (!pigeonThemeDefined) {
-    monaco.editor.defineTheme('pigeon', {
-      base: 'vs-dark',
-      inherit: true,
-      rules: [
-        { token: 'string', foreground: 'E3C27A' },
-        { token: 'string.key.json', foreground: '60A5FA' },
-        { token: 'string.value.json', foreground: '3DD6B5' },
-        { token: 'number', foreground: 'E7E9EC' },
-        { token: 'keyword', foreground: 'A78BFA' },
-        { token: 'tag', foreground: '60A5FA' },
-        { token: 'attribute.name', foreground: 'A78BFA' },
-      ],
-      colors: {
-        'editor.background': '#13161B',
-        'editor.foreground': '#E7E9EC',
-        'editorLineNumber.foreground': '#5B626D',
-        'editorLineNumber.activeForeground': '#8B929D',
-        'editor.lineHighlightBackground': '#1A1E25',
-        'editor.selectionBackground': '#3DD6B533',
-        'editorWidget.background': '#1A1E25',
-      },
-    });
-    pigeonThemeDefined = true;
-  }
-  return 'pigeon';
 }
 
 function MonacoBody({
@@ -3678,7 +3599,8 @@ function PagedBodyText({
         offset.current += got.bytes.length;
         const last = offset.current >= file.length;
         const text = decoder.current.decode(got.bytes, { stream: !last });
-        if (pages.current.length === 0 && text.startsWith('﻿')) setBom(true);
+        if (pages.current.length === 0 && text.startsWith('\uFEFF'))
+          setBom(true);
         pages.current.push(text);
         // Inside the try: an edit that throws is reported like a failed read.
         const model = editor.current?.getModel();

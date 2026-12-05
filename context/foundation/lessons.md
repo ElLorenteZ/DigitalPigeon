@@ -379,7 +379,7 @@ editor shows the text asked for. First occurrence of a helper that alters its in
 not tell the two behaviours apart; here the helper changed the data. A second helper that enters input into an
 editor or field without checking what arrived would justify a rule: a helper that enters input checks the input as
 shown.
-Source: `context/changes/body-code-editor/progress.md` phase 5; `review.md`, Lessons candidates.
+Source: `context/archive/body-code-editor/raw/progress.md` phase 5; `review.md`, Lessons candidates.
 
 ### 2026-12-04 — No sanctioned way to run e2e checks against the dev server
 
@@ -388,4 +388,4 @@ body-code-editor: a check that needed React StrictMode (development only) ran `n
 server. The purpose of the AGENTS.md rule held: a `dp_test_*` database, the history database untouched, and the
 database dropped by the next integration run. First occurrence. A second dev-mode check would justify a launcher
 option for the dev server rather than a rule.
-Source: `context/changes/body-code-editor/review.md` F5; `progress.md` phase 3, "Dev-mode check (A8)".
+Source: `context/archive/body-code-editor/raw/review.md` F5; `progress.md` phase 3, "Dev-mode check (A8)".

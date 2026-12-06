@@ -594,6 +594,93 @@ pre {
   padding: 0 14px;
 }
 
+/* Screen 01: the method in its colour. */
+.method-select[data-method='GET'] {
+  color: var(--ok);
+}
+.method-select[data-method='POST'] {
+  color: var(--info);
+}
+.method-select[data-method='PUT'] {
+  color: var(--warn);
+}
+.method-select[data-method='PATCH'] {
+  color: var(--violet);
+}
+.method-select[data-method='DELETE'] {
+  color: var(--err);
+}
+.method-select[data-method='HEAD'],
+.method-select[data-method='OPTIONS'] {
+  color: var(--muted);
+}
+
+/* The URL in runs (request-header-bar, phase 1): the input's text is transparent and the copy behind it draws the
+   runs. Both use the same font, size and horizontal padding, so the caret sits on the drawn text. */
+/* The method and URL controls have no border of their own; the field shows focus for them (third code review, nit
+   4). */
+.url-field:focus-within {
+  border-color: var(--accent);
+}
+.url-base {
+  align-self: center;
+  padding-left: 14px;
+  font-family: var(--mono);
+  font-size: 13px;
+  color: var(--muted);
+  white-space: pre;
+}
+.url-box {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
+.url-box .url {
+  position: relative;
+  width: 100%;
+  color: transparent;
+  caret-color: var(--text);
+}
+.url-box .url::placeholder {
+  color: var(--faint);
+}
+.url-box .url::selection {
+  color: transparent;
+  background: #3dd6b540;
+}
+.url-mirror {
+  position: absolute;
+  inset: 0;
+  padding: 0 14px;
+  overflow: hidden;
+  white-space: pre;
+  font-family: var(--mono);
+  font-size: 13px;
+  /* The box is the field's 40px less its 1px borders, as the input is (code review, nit 3). */
+  line-height: 38px;
+  pointer-events: none;
+}
+.url-box.after-base .url,
+.url-box.after-base .url-mirror {
+  padding-left: 0;
+}
+.url-path {
+  color: var(--text);
+}
+.url-extra {
+  color: var(--faint);
+}
+.url-query {
+  color: var(--violet);
+}
+
+.icon-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .tabs {
   display: flex;
   gap: 22px;
@@ -706,21 +793,217 @@ textarea {
 }
 
 /* The name row sits above the URL bar; without a margin the two boxes touch. */
-.saved-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
+.saved-bar-wrap {
   margin-bottom: 12px;
 }
 
-.saved-bar input {
-  width: 220px;
+/* One row, as screens 06 and 10 draw it: the name field shrinks before anything wraps. */
+.saved-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 30px;
 }
 
-[data-testid='saved-request-link'] {
+/* Screens 06 and 10: the bookmark is bright while the form edits a saved request. */
+.saved-mark {
+  color: var(--faint);
+  flex-shrink: 0;
+}
+.saved-mark.linked {
   color: var(--accent);
+}
+
+.folder-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--muted);
+}
+.folder-select select {
+  border: none;
+  background: transparent;
+  color: var(--muted);
   font-size: 12px;
+  padding: 0 4px;
+  min-height: 26px;
+  /* Shrinks in a narrow window; the chosen folder's name is cut, the options stay whole. */
+  min-width: 0;
+  max-width: 180px;
+}
+
+.saved-sep {
+  color: var(--faint);
+  font-size: 14px;
+}
+
+.saved-bar .saved-name {
+  border: none;
+  background: transparent;
+  font-size: 14px;
+  padding: 0 2px;
+  flex: 0 1 260px;
+  min-width: 60px;
+}
+.saved-bar .saved-name::placeholder {
+  color: var(--faint);
+}
+
+.unsaved {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--warn);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+/* In a narrow window the chips shrink (min-width: 0) and end in an ellipsis, so the buttons stay in view (third
+   code review, nit 5). The full text stays in the chip's title. */
+.unsaved .chip-text,
+.unlinked .chip-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.unsaved .dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--warn);
+}
+
+.unlinked {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  background: var(--raised);
+  border-radius: 5px;
+  padding: 2px 8px;
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+/* Screen 10: the Edit banner above the save bar, and "Not sent yet" where the response would be. */
+.edit-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  background: #60a5fa12;
+  border: 1px solid #60a5fa33;
+  border-radius: 9px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  color: var(--info);
+}
+.edit-banner .text {
+  flex: 1;
+  min-width: 0;
+}
+.edit-banner p {
+  margin: 0;
+  font-size: 12px;
+}
+.edit-banner code {
+  font-family: var(--mono);
+  font-size: 11px;
+}
+.edit-banner .what,
+.edit-banner .explain {
+  color: var(--muted);
+}
+.edit-banner .explain {
+  margin-top: 3px;
+}
+.edit-banner button {
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+/* Screen 11: under the request bar, where the form came from or where its send was recorded. */
+.form-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  border-radius: 9px;
+  padding: 10px 12px;
+  margin-top: 10px;
+}
+.form-notice p {
+  margin: 0;
+  font-size: 12px;
+}
+.form-notice .explain {
+  color: var(--muted);
+  margin-top: 3px;
+}
+.form-notice.info {
+  background: #60a5fa14;
+  color: var(--info);
+}
+.form-notice.detected {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.not-sent {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 240px;
+  margin-top: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  color: var(--muted);
+  text-align: center;
+}
+.not-sent svg {
+  box-sizing: content-box;
+  padding: 11px;
+  border-radius: 50%;
+  background: var(--raised);
+}
+.not-sent p {
+  margin: 0;
+}
+.not-sent .title {
+  color: var(--text);
+  font-size: 14px;
+}
+.not-sent .explain {
+  font-size: 12px;
+  max-width: 420px;
+}
+
+.saved-spacer {
+  flex: 1;
+}
+
+button.quiet {
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+button.save {
+  font-size: 12px;
+  white-space: nowrap;
+}
+button.save svg {
+  color: var(--muted);
+}
+button.save.has-changes svg {
+  color: var(--accent);
 }
 
 /* Result and call record */

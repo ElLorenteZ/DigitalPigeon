@@ -2,6 +2,23 @@
 // Request and response bodies are untrusted input: rendered as text only, never as HTML (AGENTS.md).
 import { monaco, setModel, useBodyEditor } from './monaco';
 import { BodyTextEditor } from './request/body-text-editor';
+import { RequestBar } from './request/request-bar';
+import { SaveBar } from './request/save-bar';
+import {
+  DetectedNotice,
+  EditBanner,
+  NotSentPanel,
+  TemplateNotice,
+} from './request/form-origin';
+import {
+  type Baseline,
+  belongsToCopy,
+  callOrigin,
+  changedParts,
+  type FormOrigin,
+  type ResultFrom,
+  statusOf,
+} from './request/form-state';
 import {
   Component,
   type ErrorInfo,
@@ -65,7 +82,6 @@ import {
   type CallView,
   type DbStatusView,
   type RequestGroup,
-  METHODS,
   type SendInput,
   type SendResult,
 } from '../shared/ipc-contract';
@@ -165,6 +181,24 @@ export function App() {
   const currentStatuses = useRef(statuses);
   currentStatuses.current = statuses;
   const [result, setResult] = useState<SendResult | null>(null);
+  // Where the latest Send or Replay came from, set when it starts (request-header-bar, revision 3): a Send from a form
+  // identity, or a Replay with a sequence number. Only one runs at a time (Send gives way to Cancel while in flight).
+  const [resultFrom, setResultFrom] = useState<ResultFrom | null>(null);
+  // Read by a save that finishes after an await (second code review, 1).
+  const resultFromRef = useRef(resultFrom);
+  resultFromRef.current = resultFrom;
+  // Where an unlinked form came from: the call an Edit copied (request-header-bar, phase 3). Cleared by every other
+  // replacement of the form.
+  const [origin, setOrigin] = useState<FormOrigin | null>(null);
+  const originRef = useRef(origin);
+  originRef.current = origin;
+  // Orders Edits and Replays, so a replay started after an Edit can be told from one started before.
+  const originSeq = useRef(0);
+  // The environment a full URL was recorded under, when the select moved to it (screen 11; request-header-bar, phase
+  // 4). Cleared at the next send, a form replacement, or the user changing the select (revision 2, R5).
+  // The environment's id: the notice shows only while the select still shows it, under its current name (second code
+  // review, nit 3).
+  const [detected, setDetected] = useState<string | null>(null);
   // Slice 7: the responses to the request of the result shown, and the one picked from them (null: the latest).
   // A response picked from the strip, tagged with the result it was picked under: a pick never outlives its result
   // (code review of responses-strip, 1 and 4).
@@ -264,6 +298,12 @@ export function App() {
   const formLinkRef = useRef(formLink);
   formLinkRef.current = formLink;
   const [savedName, setSavedName] = useState('');
+  // The name field now, for a save that finishes after an await.
+  const savedNameRef = useRef(savedName);
+  savedNameRef.current = savedName;
+  // The saved request as opened or last saved, for "Unsaved changes" (request-header-bar, phase 2). Set with the
+  // link and cleared wherever the link is: a form that edits no saved request has nothing to be unsaved against.
+  const [baseline, setBaseline] = useState<Baseline | null>(null);
 
   // Whether the list is current: a call's saved request is called deleted only when a loaded list lacks it (#4).
   const [savedListLoaded, setSavedListLoaded] = useState(false);
@@ -433,16 +473,25 @@ export function App() {
   // Send and Replay differ only in what they ask main to do.
   const run = async (
     invoke: (clientRequestId: string) => Promise<SendResult>,
+    from: { form: number } | { replay: number },
   ) => {
     endPendingEdit();
     const clientRequestId = crypto.randomUUID();
     setInFlightId(clientRequestId);
+    setResultFrom(from);
+    setDetected(null);
     setResult(null);
+    // An Edit made while this runs puts a copy in place of the form it ran for; its result is no response of the copy
+    // or of whatever the copy becomes, so it is not shown (third code review, 1). It is recorded in History as always.
+    const editsAtStart = originSeq.current;
+    const land = (landed: SendResult) => {
+      if (originSeq.current === editsAtStart) setResult(landed);
+    };
     try {
-      setResult(await invoke(clientRequestId));
+      land(await invoke(clientRequestId));
     } catch (error) {
       // A rejected invoke is shown, not swallowed (review #2).
-      setResult({
+      land({
         ok: false,
         error: { kind: 'unexpected', message: errorText(error) },
       });
@@ -475,7 +524,19 @@ export function App() {
     endPendingEdit();
     setForm(next);
   };
-  const editCall = async (send: Opened['send']) => {
+  // Opening something over an Edit copy: the response under the copy (a replay's) is no response of what opens
+  // (fourth code review, nit 2). Other forms keep the previous response, as before this change.
+  const leaveCopy = () => {
+    if (originRef.current?.kind === 'call') {
+      setResult(null);
+      setPickedFor(null);
+    }
+  };
+  const editCall = async (
+    send: Opened['send'],
+    completion: Opened['completion'],
+    state: Opened['state'],
+  ) => {
     const { request } = send;
     latestSavedOpen.current += 1;
     const thisEdit = ++latestEdit.current;
@@ -512,7 +573,14 @@ export function App() {
     setEditError(null);
     // Edit of a call is unlinked: Save then creates a new saved request (author, 2026-11-10).
     formIdentity.current += 1;
+    // The banner names the call; the response area shows "Not sent yet" until a response belongs to the copy
+    // (screen 10). A send still in flight from the form before keeps its own origin, so it does not fill it.
+    setOrigin(callOrigin(send, completion, state, ++originSeq.current));
+    setDetected(null);
+    setResult(null);
+    setPickedFor(null);
     setFormLink(null);
+    setBaseline(null);
     setFormFolderId(null);
     setFolderChosen(false);
     setSavedName('');
@@ -541,7 +609,32 @@ export function App() {
     }
     setTemplatesError(null);
     formIdentity.current += 1;
+    leaveCopy();
+    // The notice names the template's source, from the list the sidebar shows (A3); the template's name otherwise.
+    const listed = templateSources
+      .flatMap((source) => source.templates.map((t) => ({ source, t })))
+      .find(({ t }) => t.id === id);
+    setOrigin(
+      listed
+        ? {
+            kind: 'template',
+            sourceName: listed.source.name,
+            directory: listed.t.directory,
+            method: listed.t.method,
+            path: listed.t.path,
+          }
+        : {
+            kind: 'template',
+            sourceName: '',
+            directory: '',
+            method: got.template.request.method,
+            path: got.template.request.url,
+            templateName: got.template.name,
+          },
+    );
+    setDetected(null);
     setFormLink(null);
+    setBaseline(null);
     setFormFolderId(null);
     setFolderChosen(false);
     setSavedName('');
@@ -575,8 +668,18 @@ export function App() {
     const { savedRequest } = got;
     setSavedError(null);
     formIdentity.current += 1;
+    leaveCopy();
+    setOrigin(null);
+    setDetected(null);
     setForm({ ...savedRequest.request });
     setFormLink({ id: savedRequest.id, name: savedRequest.name });
+    // The form and the baseline come from the same saved request, so an opened request shows nothing unsaved (Q4).
+    setBaseline({
+      name: savedRequest.name,
+      folderId: savedRequest.folderId,
+      // Compared as Save stores it, as the form side is (third code review, nit 3).
+      request: requestOf(savedRequest.request),
+    });
     setFormFolderId(savedRequest.folderId);
     setFolderChosen(false);
     // A folder made elsewhere since the list was loaded has no option yet: load it, so the select shows it (second code
@@ -596,16 +699,17 @@ export function App() {
   const saveForm = async (asNew: boolean) => {
     const identity = formIdentity.current;
     const choice = folderChoices.current;
+    const submittedName = savedName;
+    const submittedRequest = requestOf(form);
+    // A new saved request is filed where the select says; an existing one only when the select was changed (CR1).
+    const sendsFolder = !formLink || asNew || folderChosen;
     setSaving(true);
     const done = await pigeon
       .saveSavedRequest({
         ...(formLink && !asNew ? { id: formLink.id } : {}),
-        name: savedName,
-        request: requestOf(form),
-        // A new saved request is filed where the select says; an existing one only when the select was changed (CR1).
-        ...(!formLink || asNew || folderChosen
-          ? { folderId: formFolderId }
-          : {}),
+        name: submittedName,
+        request: submittedRequest,
+        ...(sendsFolder ? { folderId: formFolderId } : {}),
       })
       .catch((error: unknown) => ({
         ok: false as const,
@@ -621,6 +725,28 @@ export function App() {
     setSavedError(null);
     if (identity === formIdentity.current) {
       setFormLink({ id: done.id, name: done.name });
+      // A form that is now linked is no longer an unlinked copy: the banner, the chip, the template notice and "Not sent
+      // yet" go (code review of request-header-bar, 1; author: "Save ends the copy display").
+      // A response held back while the copy showed "Not sent yet" is not this saved request's either: it goes too
+      // (second code review, 1).
+      // A replay's response is not the saved request's either, whichever call it replayed (third code review, nit 2).
+      const from = resultFromRef.current;
+      if (
+        originRef.current?.kind === 'call' &&
+        !(from && 'form' in from && from.form === identity)
+      ) {
+        setResult(null);
+        setPickedFor(null);
+      }
+      setOrigin(null);
+      // What was saved is what "Unsaved changes" now compares against. The store trims the name; the field shows the
+      // stored name unless it was typed in while the save was in flight (plan revision 3, Q3).
+      setBaseline((current) => ({
+        name: done.name,
+        folderId: sendsFolder ? formFolderId : (current?.folderId ?? null),
+        request: submittedRequest,
+      }));
+      if (savedNameRef.current === submittedName) setSavedName(done.name);
       // A folder chosen while the save was in flight stays chosen, so the next Save sends it (T1).
       if (choice === folderChoices.current) setFolderChosen(false);
     }
@@ -629,8 +755,11 @@ export function App() {
   const newForm = () => {
     setView('workspace');
     formIdentity.current += 1;
+    setOrigin(null);
+    setDetected(null);
     changeForm(EMPTY_FORM);
     setFormLink(null);
+    setBaseline(null);
     setFormFolderId(null);
     setFolderChosen(false);
     setSavedName('');
@@ -660,9 +789,12 @@ export function App() {
     // the delete, not from this tab's copy, which may be out of date (second code review, 7).
     const listed = await refreshSaved();
     if (done.ok && listed) {
+      const link = formLinkRef.current;
       setFormLink((current) =>
         current && !listed.has(current.id) ? null : current,
       );
+      // The baseline goes with the link it was taken for (plan, phase 2; review F1).
+      if (link && !listed.has(link.id)) setBaseline(null);
     }
   };
   const createFolder = async (name: string): Promise<boolean> => {
@@ -688,6 +820,7 @@ export function App() {
     // The form no longer edits a saved request that is gone.
     if (done.ok) {
       setFormLink((current) => (current?.id === id ? null : current));
+      if (formLinkRef.current?.id === id) setBaseline(null);
     }
     await refreshSaved();
   };
@@ -1022,7 +1155,7 @@ export function App() {
   const editFromResults = async (sendId: string) => {
     const got = await pigeon.getCall(sendId).catch(() => null);
     if (got?.ok && got.call && got.call.state !== 'unreadable') {
-      await editCall(got.call.send);
+      await editCall(got.call.send, got.call.completion, got.call.state);
     }
   };
 
@@ -1073,6 +1206,30 @@ export function App() {
   };
 
   const inFlight = inFlightId !== null;
+  // An Edit copy shows "Not sent yet" until a response belongs to it: one sent from this form, or a replay started
+  // after the Edit (author: "Show replay result, keep banner"; plan revision 3).
+  const notSent =
+    origin?.kind === 'call' &&
+    !belongsToCopy(resultFrom, origin, formIdentity.current);
+  // The banner's status follows the call while History lists it, so a copy of a call in flight shows how it ended
+  // (second code review, nit 6); the status taken at Edit otherwise.
+  const copiedCall =
+    origin?.kind === 'call'
+      ? history.find(
+          (c): c is ReadableCall =>
+            c.state !== 'unreadable' && c.send._id === origin.sendId,
+        )
+      : undefined;
+  const bannerStatus =
+    origin?.kind !== 'call'
+      ? ''
+      : copiedCall
+        ? statusOf(copiedCall.completion, copiedCall.state)
+        : origin.status;
+  const detectedName =
+    detected !== null && detected === environmentId
+      ? environments.find((e) => e.id === detected)?.name
+      : undefined;
 
   // environment-aware-history: a full URL recorded under an environment moves the select to it, as a choice would, unless
   // the select was changed while the send was in flight (the user's choice wins; state after an await, slice 5).
@@ -1080,6 +1237,7 @@ export function App() {
     sent: SendResult,
     url: string,
     sentWith: string | null,
+    sentFrom: number,
   ) => {
     if (!sent.ok || isPath(url)) return;
     const detected = sent.send.environment?.id;
@@ -1090,6 +1248,11 @@ export function App() {
       !environments.some((e) => e.id === detected)
     ) {
       return;
+    }
+    // The notice describes the form that sent; a form put in its place meanwhile did not (code review, 2). The select
+    // still moves, as it did before the notice existed.
+    if (sentFrom === formIdentity.current) {
+      setDetected(detected);
     }
     chooseEnvironment(detected);
   };
@@ -1121,7 +1284,11 @@ export function App() {
           aria-label="Environment"
           className="environment-select"
           value={environmentId ?? ''}
-          onChange={(e) => chooseEnvironment(e.target.value || null)}
+          onChange={(e) => {
+            // A choice by the user ends the notice; the move made by followDetected does not (revision 2, R5).
+            setDetected(null);
+            chooseEnvironment(e.target.value || null);
+          }}
         >
           <option value="">All</option>
           {environments.map((e) => (
@@ -1334,11 +1501,30 @@ export function App() {
               </button>
             ) : null}
             <div ref={requestRegion} className="request">
-              <SavedRequestBar
+              {origin?.kind === 'call' ? (
+                <EditBanner
+                  origin={origin}
+                  status={bannerStatus}
+                  onOpen={() => void openCall(origin.sendId)}
+                />
+              ) : null}
+              <SaveBar
                 name={savedName}
+                unlinkedCopy={origin?.kind === 'call'}
                 link={formLink}
                 folders={folders}
                 folderId={formFolderId}
+                unsaved={
+                  formLink && baseline
+                    ? changedParts(baseline, {
+                        name: savedName,
+                        folderId: formFolderId,
+                        folderChosen,
+                        // Compared as Save stores it: nameless rows and unpicked files are not saved (requestOf).
+                        request: requestOf(form),
+                      })
+                    : []
+                }
                 onFolder={(id) => {
                   folderChoices.current += 1;
                   setFormFolderId(id);
@@ -1354,22 +1540,37 @@ export function App() {
               <RequestForm
                 form={form}
                 replaced={formIdentity.current}
+                environment={environment}
+                notice={
+                  <>
+                    {origin?.kind === 'template' ? (
+                      <TemplateNotice origin={origin} />
+                    ) : null}
+                    {detectedName === undefined ? null : (
+                      <DetectedNotice name={detectedName} />
+                    )}
+                  </>
+                }
                 onChange={changeForm}
                 canSend={canSend}
                 inFlight={inFlight}
                 onSend={() =>
-                  run(async (clientRequestId) => {
-                    const request = requestOf(form);
-                    const sentWith = environmentId;
-                    const sent = await pigeon.send({
-                      clientRequestId,
-                      ...request,
-                      environmentId,
-                      ...(formLink ? { savedRequestId: formLink.id } : {}),
-                    });
-                    followDetected(sent, request.url, sentWith);
-                    return sent;
-                  })
+                  run(
+                    async (clientRequestId) => {
+                      const request = requestOf(form);
+                      const sentWith = environmentId;
+                      const sentFrom = formIdentity.current;
+                      const sent = await pigeon.send({
+                        clientRequestId,
+                        ...request,
+                        environmentId,
+                        ...(formLink ? { savedRequestId: formLink.id } : {}),
+                      });
+                      followDetected(sent, request.url, sentWith, sentFrom);
+                      return sent;
+                    },
+                    { form: formIdentity.current },
+                  )
                 }
                 onCancel={() => inFlightId && pigeon.cancel(inFlightId)}
                 onCopyCurl={async () =>
@@ -1387,33 +1588,37 @@ export function App() {
               <CurlView testId="form-curl" outcome={formCurl} />
             </div>
             <div ref={resultRegion}>
-              <ResultView
-                result={result}
-                picked={picked}
-                deleted={result?.ok === true && held.has(result.send._id)}
-                strip={
-                  responsesList.error ? (
-                    <p data-testid="responses-error" className="error">
-                      Responses to this request could not be loaded:{' '}
-                      {responsesList.error}
-                    </p>
-                  ) : result?.ok &&
-                    (responses.length > 0 || resultOutside !== undefined) ? (
-                    <ResponsesStrip
-                      calls={responses}
-                      selectedId={picked?.sendId ?? result.send._id}
-                      onPick={(id) => void pickResponse(id)}
-                      onDelete={deleteLater}
-                      splitByAuth={splitByAuth}
-                      auth={resultAuth}
-                      outside={resultOutside}
-                      onSplitByAuth={(on) =>
-                        setSplitPreference(on ? 'true' : 'false')
-                      }
-                    />
-                  ) : null
-                }
-              />
+              {notSent ? (
+                <NotSentPanel />
+              ) : (
+                <ResultView
+                  result={result}
+                  picked={picked}
+                  deleted={result?.ok === true && held.has(result.send._id)}
+                  strip={
+                    responsesList.error ? (
+                      <p data-testid="responses-error" className="error">
+                        Responses to this request could not be loaded:{' '}
+                        {responsesList.error}
+                      </p>
+                    ) : result?.ok &&
+                      (responses.length > 0 || resultOutside !== undefined) ? (
+                      <ResponsesStrip
+                        calls={responses}
+                        selectedId={picked?.sendId ?? result.send._id}
+                        onPick={(id) => void pickResponse(id)}
+                        onDelete={deleteLater}
+                        splitByAuth={splitByAuth}
+                        auth={resultAuth}
+                        outside={resultOutside}
+                        onSplitByAuth={(on) =>
+                          setSplitPreference(on ? 'true' : 'false')
+                        }
+                      />
+                    ) : null
+                  }
+                />
+              )}
             </div>
           </div>
           {view === 'results' && searchActive ? (
@@ -1478,14 +1683,18 @@ export function App() {
                   onOpenResponse={(id) => void openCall(id)}
                   onReplay={() => {
                     showRequest();
-                    void run((clientRequestId) =>
-                      pigeon.replay({
-                        clientRequestId,
-                        sendId: opened.send._id,
-                      }),
+                    void run(
+                      (clientRequestId) =>
+                        pigeon.replay({
+                          clientRequestId,
+                          sendId: opened.send._id,
+                        }),
+                      { replay: ++originSeq.current },
                     );
                   }}
-                  onEdit={() => void editCall(opened.send)}
+                  onEdit={() =>
+                    void editCall(opened.send, opened.completion, opened.state)
+                  }
                   onCopyCurl={async () =>
                     setOpenedCurl(await exportCurl(() => opened.send.request))
                   }
@@ -1929,78 +2138,6 @@ function PartsEditor({
   );
 }
 
-// The form's name for saving, and its link to the saved request it came from (slice 5).
-function SavedRequestBar({
-  name,
-  link,
-  folders,
-  folderId,
-  onFolder,
-  saving,
-  error,
-  onName,
-  onSave,
-  onSaveAsNew,
-  onNew,
-}: {
-  name: string;
-  link: { id: string; name: string } | null;
-  folders: SavedRequestFolder[];
-  /** null: "No folder". */
-  folderId: string | null;
-  onFolder: (folderId: string | null) => void;
-  saving: boolean;
-  error: string | null;
-  onName: (name: string) => void;
-  onSave: () => void;
-  onSaveAsNew: () => void;
-  onNew: () => void;
-}) {
-  return (
-    <div className="saved-bar">
-      <input
-        aria-label="Saved request name"
-        placeholder="Name"
-        value={name}
-        onChange={(e) => onName(e.target.value)}
-      />
-      <select
-        aria-label="Folder"
-        value={folderId ?? ''}
-        onChange={(e) =>
-          onFolder(e.target.value === '' ? null : e.target.value)
-        }
-      >
-        <option value="">No folder</option>
-        {folders.map((f) => (
-          <option key={f.id} value={f.id}>
-            {f.name}
-          </option>
-        ))}
-      </select>
-      <button type="button" onClick={onSave} disabled={saving}>
-        Save
-      </button>
-      <button type="button" onClick={onSaveAsNew} disabled={!link || saving}>
-        Save as new
-      </button>
-      <button type="button" onClick={onNew}>
-        New
-      </button>
-      {link ? (
-        <span data-testid="saved-request-link">
-          Editing saved request: {link.name}
-        </span>
-      ) : null}
-      {error ? (
-        <span data-testid="saved-requests-error" role="alert" className="error">
-          {error}
-        </span>
-      ) : null}
-    </div>
-  );
-}
-
 // Saved requests under their folders, by name, with "No folder" last (ADR 0004). Names may repeat within a folder;
 // method and URL tell entries apart (plan revision 2, W2). Folder names are unique, since a heading shows only the name.
 function SavedRequestList({
@@ -2328,6 +2465,8 @@ function EnvironmentsEditor({
 function RequestForm({
   form,
   replaced,
+  environment,
+  notice,
   onChange,
   canSend,
   inFlight,
@@ -2338,6 +2477,10 @@ function RequestForm({
   form: Form;
   /** formIdentity: changes when the form is replaced, not when it is typed in. */
   replaced: number;
+  /** The environment the select shows: its base is drawn before a path URL. */
+  environment: { baseUrl: string } | undefined;
+  /** Shown under the request bar: where the form came from, or where its last send was recorded (screen 11). */
+  notice: ReactNode;
   onChange: (form: Form) => void;
   canSend: boolean;
   inFlight: boolean;
@@ -2361,41 +2504,18 @@ function RequestForm({
         if (!inFlight) onSend();
       }}
     >
-      <div className="request-bar">
-        <div className="url-field">
-          <select
-            aria-label="Method"
-            className="method-select"
-            value={form.method}
-            onChange={(e) =>
-              onChange({ ...form, method: e.target.value as Method })
-            }
-          >
-            {METHODS.map((m) => (
-              <option key={m}>{m}</option>
-            ))}
-          </select>
-          <input
-            aria-label="URL"
-            className="url"
-            placeholder="https://… or /path, sent to the environment"
-            value={form.url}
-            onChange={(e) => onChange({ ...form, url: e.target.value })}
-          />
-        </div>
-        <button type="button" className="secondary" onClick={onCopyCurl}>
-          Copy as curl
-        </button>
-        {inFlight ? (
-          <button type="button" className="primary" onClick={onCancel}>
-            Cancel
-          </button>
-        ) : (
-          <button type="submit" className="primary" disabled={!canSend}>
-            Send
-          </button>
-        )}
-      </div>
+      <RequestBar
+        method={form.method}
+        url={form.url}
+        environment={environment}
+        onMethod={(method) => onChange({ ...form, method })}
+        onUrl={(url) => onChange({ ...form, url })}
+        canSend={canSend}
+        inFlight={inFlight}
+        onCancel={onCancel}
+        onCopyCurl={onCopyCurl}
+      />
+      {notice}
       <div className="tab-row">
         <div role="tablist" aria-label="Request" className="tabs">
           {tabs.map(([id, label, count]) => (

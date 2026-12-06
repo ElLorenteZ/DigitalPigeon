@@ -1,7 +1,7 @@
 ---
 produced-by: lz-lessons
-updated: 2026-12-05
-standing-rules: 6
+updated: 2026-12-06
+standing-rules: 7
 ---
 
 # Lessons
@@ -128,6 +128,26 @@ demand and binds nothing.
 - **Check:** `LC_ALL=C grep -rln $'\xef\xbb\xbf' src e2e test-support` prints nothing. The 7 older literals in
   `app.tsx`, `body-format.test.ts` and `saved-request-store.int.test.ts` were replaced in body-code-editor on
   2026-12-05; the check was clean after that.
+
+### Read History in a scenario only when the scenario controls what History lists
+
+- **Rule:** In an e2e scenario, find a History row by text unique to the scenario's run (`filter({ hasText })` on its
+  URL), not by position. Take a History count, or wait for `count + n`, only where the scenario itself has set what
+  History lists — the Environment select and the status filter — and no other send is in flight.
+- **Because:** History changes without the scenario acting: it refetches after a select change, a poll lists an
+  in-flight call, and it lists only the environment the select shows, which an earlier scenario may have left
+  chosen. A position or a count read across one of those changes passes or fails by timing or by test order, and
+  the failure shows only in the full suite.
+- **Incidents:** environment-aware-history (2026-11-23: two `environments.spec.ts` scenarios counted rows straight
+  after a select change while History refetched; they failed only in the full suite; observation log entry of that
+  date), request-header-bar (2026-12-06: a scenario clicked `history().nth(1)` while a poll was still listing an
+  in-flight call, and opened the wrong call; and `sendTo` waited for History to grow by one while the scenario
+  before it had left the select on its own environment, so the new call was not listed — failed in the full suite
+  only). Different triggers: a refetch, a poll, a filter left by another scenario.
+- **Promoted:** 2026-12-06, from the review's lessons candidates (`request-header-bar/review.md`).
+- **Check:** In new or changed scenarios, every `history().nth(…)` or `history().count()` / `toHaveCount(before + n)`
+  sits after the scenario sets the Environment select (and the status filter, if it was used) and with no send in
+  flight; other History lookups filter by a URL unique to the run.
 
 ## Observation log
 
@@ -297,6 +317,9 @@ Lessons candidates.
 
 ### 2026-11-23 — Counting History rows while History refetches after a select change
 
+Promoted to the standing rule "Read History in a scenario only when the scenario controls what History lists"
+(2026-12-06), with request-header-bar as the second incident.
+
 After `environment-aware-history`, every change of the Environment select refetches History. Two existing scenarios
 read `history.count()` straight after a select change: `environments.spec.ts`, the deletion scenario and the B1
 scenario. They counted the old list or the new one depending on timing, and failed only in the full suite. They were
@@ -389,3 +412,12 @@ server. The purpose of the AGENTS.md rule held: a `dp_test_*` database, the hist
 database dropped by the next integration run. First occurrence. A second dev-mode check would justify a launcher
 option for the dev server rather than a rule.
 Source: `context/archive/body-code-editor/raw/review.md` F5; `progress.md` phase 3, "Dev-mode check (A8)".
+
+### 2026-12-06 — `getByLabel` matched a button whose label contained the word
+
+request-header-bar, phase 1: the curl button got `aria-label="Copy as curl"`, and 9 scenarios failed with
+`getByLabel('URL') resolved to 2 elements`: `getByLabel` matches a substring, case-insensitive, of any accessible
+label, and "curl" contains "url". Fixed by naming the button through its content (visible "curl", `sr-only`
+"Copy as "). First occurrence. A second would justify a rule on labels that contain another control's label, or on
+using `exact: true` for short labels such as "URL".
+Source: `context/changes/request-header-bar/progress.md` phase 1 (lz-build); `review.md`, Lessons candidates.

@@ -149,6 +149,8 @@ test('when two Edits overlap, the form holds the later one whichever read finish
 
   await expect(window.getByLabel('Part value 1')).toHaveValue('from-b');
   await expect(window.getByLabel('URL')).toHaveValue(`${capture.url}/from-b`);
+  // The Edit banner names the later call too (request-header-bar, phase 3; T2.10).
+  await expect(window.getByTestId('edit-banner')).toContainText('POST /from-b');
 });
 
 test('a failed read during Edit shows the reason and leaves the form as it was', async () => {

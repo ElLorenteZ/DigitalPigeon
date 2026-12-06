@@ -1,11 +1,11 @@
 ---
 change_id: request-header-bar
 title: Restyle the request header — save bar, request bar with coloured URL, and the Edit banner
-status: new
+status: closed
 ticket: null
 created: 2026-12-05
-updated: 2026-12-05
-closed: null
+updated: 2026-12-06
+closed: 2026-12-06
 produced-by: lz-change
 ---
 
@@ -54,3 +54,6 @@ The intent is M3 slice 2 of `context/foundation/roadmap.md`:
   Read through the Pencil MCP only.
 - Calibration from the roadmap: about one day and one code-review pass per slice; keep accessible names stable
   where the design allows.
+- Outcome (closed 2026-12-06): 5 of 5 phases verified; review verdict merge-with-fixes, F1–F3 fixed, F4–F6 accepted;
+  four `/code-review` passes, their findings fixed, accepted or disputed, the last two fixes unreviewed by the
+  author's choice. PR #19 merged into `main` on 2026-12-06.

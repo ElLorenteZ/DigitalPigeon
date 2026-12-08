@@ -152,7 +152,7 @@ test('a Form body typed through rows arrives encoded, and loads back as rows', a
   await window.getByLabel('URL').fill(`${capture.url}/form`);
   await chooseBodyType(window, 'form');
   await expect(window.getByLabel('Form field name 1')).toHaveCount(0);
-  await button('Add form field').click();
+  await button('Add field').click();
   await window.getByLabel('Form field name 1').fill('a b');
   await window.getByLabel('Form field value 1').fill('1&2=é');
   await sendAndSeeNewRow();

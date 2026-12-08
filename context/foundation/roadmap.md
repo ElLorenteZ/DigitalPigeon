@@ -74,7 +74,7 @@ needs a change there is re-cut.
 |---|---|---|---|---|---|
 | 1 | Body in the code editor | Typing a JSON or XML body happens in a numbered, coloured editor; the body type picker sits on the tab row; send, save, Edit and replay carry the same text as before | 01 | done 2026-12-05 (PR #18 merged) | `body-code-editor` |
 | 2 | Request header: save bar, request bar, edit banner | One save bar (folder, name, unsaved marker, New / Save as new / Save), one request bar with the coloured URL and icon buttons; Edit of a call shows the "Editing a copy" banner and "Not sent yet"; a template opens with its source named | 01, 06, 10, 11 | done 2026-12-06 (PR #19 merged) | `request-header-bar` |
-| 3 | Query, headers, form and multipart editors | Name/value tables and the parts editor look like screen 07; a refused header is marked in its own row. Also moves `RequestForm`, `BodyEditor`, `RowsEditor` and `PartsEditor` out of `app.tsx` together (left there by `body-code-editor`, review F4: moving them apart makes two files import each other) | 07 | later | — |
+| 3 | Query, headers, form and multipart editors | Name/value tables and the parts editor look like screen 07; a refused header is marked in its own row. Also moves `RequestForm`, `BodyEditor`, `RowsEditor` and `PartsEditor` out of `app.tsx` together (left there by `body-code-editor`, review F4: moving them apart makes two files import each other) | 07 | built 2026-12-08, in review | `request-editors` |
 | 4 | Response panel | Response header, chips with ×, Body / Headers / Request as sent tabs, Split by auth switch and the "not in X" environment notice look like screens 01 and 09 | 01, 09, 11 | later | — |
 | 5 | Call record | Screen 02's action row, chip row, other responses and stacked response column; one way back (breadcrumb) | 02 | later | — |
 | 6 | Environment pill, menu and dialog | The title-bar pill opens the environment menu; "Manage environments…" opens the dialog of screen 08; the detected-environment state shows | 01, 08, 09, 11 | later | — |
@@ -102,6 +102,9 @@ needs a change there is re-cut.
 
 **Decisions needed before the slice that needs them** (the design shows behaviour the app does not have):
 - Slice 2: are keyboard shortcuts wanted? Not drawn on the request bar; screens 01 and 04 draw a ⌘K hint on search.
+- Slice 3, decided 2026-12-07: a refused header is marked live while typing, from core's own checks; the multipart
+  Text/File switch is built and discards the other kind's value or file. The Query notice ("Sent as the URL's query
+  string, in this order: …") is deferred: it needs `withQuery` exported from `src/core`, outside M3's boundary.
 - Slice 5: drop "Back to the request" in favour of the breadcrumb, as screen 02 draws.
 - Slice 7: History's facet dropdowns (Method, Environment, Auth header) in the sidebar, as screen 01 draws, or keep
   the "Filters" button that opens search. And whether ⌘K focuses search.

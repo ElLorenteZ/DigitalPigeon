@@ -1,8 +1,8 @@
 // Renderer: request form, response view, history list, database status.
 // Request and response bodies are untrusted input: rendered as text only, never as HTML (AGENTS.md).
 import { monaco, setModel, useBodyEditor } from './monaco';
-import { BodyTextEditor } from './request/body-text-editor';
-import { RequestBar } from './request/request-bar';
+import { RequestForm } from './request/request-form';
+import { errorText, sizeText } from './text';
 import { SaveBar } from './request/save-bar';
 import {
   DetectedNotice,
@@ -17,6 +17,8 @@ import {
   changedParts,
   type FormOrigin,
   type ResultFrom,
+  type Row,
+  requestOf,
   statusOf,
 } from './request/form-state';
 import {
@@ -48,7 +50,6 @@ import { toCurl } from '../core/curl';
 import { pigeon } from './api';
 import { formFromCall } from '../core/form-from-call';
 import {
-  type Part,
   type PartSummary,
   createPartScanner,
   multipartBoundary,
@@ -63,7 +64,7 @@ import {
 } from '../core/openapi';
 import { type ParsedWsdl, groupPorts, parseWsdl } from '../core/wsdl';
 import { composeUrl, isPath } from '../core/url';
-import { type BodyInput, buildWireRequest } from '../core/wire';
+import { buildWireRequest } from '../core/wire';
 import {
   BODY_PAGE_BYTES,
   type MutationResult,
@@ -73,7 +74,7 @@ import {
   type StatusOption,
   type TemplateSource,
   type GetTemplateResult,
-  type RequestForm,
+  type RequestForm as Form,
   type SavedRequestFolder,
   type SavedRequestListing,
   type EnvironmentView,
@@ -86,10 +87,7 @@ import {
   type SendResult,
 } from '../shared/ipc-contract';
 
-type Row = [string, string];
 type Method = SendInput['method'];
-// What the form holds; never an environment or saved-request id, which the send adds (code review #10).
-type Form = RequestForm;
 type Opened = Exclude<CallDetail, { state: 'unreadable' }>;
 type CurlOutcome = { command: string; copied: boolean } | { error: string };
 
@@ -99,31 +97,6 @@ const EMPTY_FORM: Form = {
   queryRows: [],
   headerRows: [],
 };
-// A file row before a file is picked. A picked file always has a name (File.name).
-const noFilePicked = (part: Part) =>
-  part.kind === 'file' && part.filename === '' && part.bytes.length === 0;
-const nonEmpty = (rows: Row[]) => rows.filter(([name]) => name.trim() !== '');
-// Nameless rows are ignored, as the form has always done for query and header rows.
-const requestOf = (form: Form) => ({
-  ...form,
-  queryRows: nonEmpty(form.queryRows),
-  headerRows: nonEmpty(form.headerRows),
-  ...(form.body?.type === 'form'
-    ? { body: { type: 'form' as const, rows: nonEmpty(form.body.rows) } }
-    : {}),
-  ...(form.body?.type === 'multipart'
-    ? {
-        body: {
-          ...form.body,
-          parts: form.body.parts.filter(
-            (part) => part.name.trim() !== '' && !noFilePicked(part),
-          ),
-        },
-      }
-    : {}),
-});
-const errorText = (error: unknown) =>
-  String((error as Error)?.message ?? error);
 
 // What the status line shows: the database's state, or that the server itself did not answer (stopped, or restarted
 // with a new token, so this tab's cookie is refused). Code review 2026-11-20, finding 1.
@@ -1840,304 +1813,6 @@ function StatusBar({ status }: { status: StatusView | null }) {
   );
 }
 
-function RowsEditor({
-  label,
-  rows,
-  onChange,
-}: {
-  label: string;
-  rows: Row[];
-  onChange: (rows: Row[]) => void;
-}) {
-  const update = (index: number, column: 0 | 1, value: string) =>
-    onChange(
-      rows.map((row, i) =>
-        i === index ? (column === 0 ? [value, row[1]] : [row[0], value]) : row,
-      ),
-    );
-  return (
-    <fieldset>
-      <legend>{label}</legend>
-      {rows.map((row, index) => (
-        <div key={index} className="row">
-          <input
-            aria-label={`${label} name ${index + 1}`}
-            value={row[0]}
-            onChange={(e) => update(index, 0, e.target.value)}
-          />
-          <input
-            aria-label={`${label} value ${index + 1}`}
-            value={row[1]}
-            onChange={(e) => update(index, 1, e.target.value)}
-          />
-          <button
-            type="button"
-            onClick={() => onChange(rows.filter((_, i) => i !== index))}
-          >
-            Remove
-          </button>
-        </div>
-      ))}
-      <button type="button" onClick={() => onChange([...rows, ['', '']])}>
-        Add {label.toLowerCase()}
-      </button>
-    </fieldset>
-  );
-}
-
-const BODY_TYPES = [
-  ['none', 'None'],
-  ['json', 'JSON'],
-  ['xml', 'XML'],
-  ['text', 'Text'],
-  ['form', 'Form'],
-  ['multipart', 'Multipart'],
-] as const;
-
-// JSON, XML and Text share one text box, so changing between them keeps what was typed.
-function bodyOfType(type: BodyInput['type'], current: BodyInput): BodyInput {
-  if (type === 'none') return { type };
-  if (type === 'form') {
-    return current.type === 'form' ? current : { type, rows: [] };
-  }
-  if (type === 'multipart') {
-    return current.type === 'multipart' ? current : { type, parts: [] };
-  }
-  return { type, text: 'text' in current ? current.text : '' };
-}
-
-// The body type sits on the request's tab row, as screen 01 draws it. Pressed buttons, not radios: an arrow key on a
-// radio changes the type, and the body with it (code review of workspace-shell, 4). It stays rendered on the other
-// tabs and is hidden, so its state can be read while the form is out of view (e2e/multipart-edit-failures.spec.ts).
-function BodyTypePicker({
-  body,
-  hidden,
-  onChange,
-}: {
-  body: BodyInput;
-  hidden: boolean;
-  onChange: (body: BodyInput) => void;
-}) {
-  return (
-    <div
-      role="group"
-      aria-label="Body type"
-      className="segment body-type"
-      hidden={hidden}
-    >
-      {BODY_TYPES.map(([type, label]) => (
-        <button
-          key={type}
-          type="button"
-          data-type={type}
-          aria-pressed={body.type === type}
-          onClick={() => {
-            if (body.type !== type) onChange(bodyOfType(type, body));
-          }}
-        >
-          {label}
-        </button>
-      ))}
-    </div>
-  );
-}
-
-function BodyEditor({
-  body,
-  replaced,
-  onChange,
-}: {
-  body: BodyInput;
-  replaced: number;
-  onChange: (body: BodyInput) => void;
-}) {
-  return (
-    <fieldset className="body-editor-fields" aria-label="Body">
-      {'text' in body ? (
-        <BodyTextEditor
-          text={body.text}
-          language={body.type === 'text' ? 'plaintext' : body.type}
-          replaced={replaced}
-          onText={(text) => onChange({ ...body, text })}
-        />
-      ) : null}
-      {body.type === 'form' ? (
-        <RowsEditor
-          label="Form field"
-          rows={body.rows}
-          onChange={(rows) => onChange({ type: 'form', rows })}
-        />
-      ) : null}
-      {body.type === 'multipart' ? (
-        <PartsEditor
-          parts={body.parts}
-          onChange={(parts) => onChange({ ...body, parts })}
-        />
-      ) : null}
-    </fieldset>
-  );
-}
-
-const sizeText = (bytes: number) =>
-  bytes < 1024
-    ? `${bytes} B`
-    : bytes < 1024 * 1024
-      ? `${(bytes / 1024).toFixed(1)} KiB`
-      : `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
-
-// Text fields and files, in order. A file is read whole when it is picked, so the part holds its bytes and
-// the request no longer depends on the file (plan.md, phase 5).
-// Row ids live outside React state: a row keeps its id while it exists, so a file read that finishes after
-// rows were added or removed still lands in its own row, and each file input stays with its part (code
-// review, 1 and 7).
-let nextPartRowId = 1;
-
-function PartsEditor({
-  parts,
-  onChange,
-}: {
-  parts: Part[];
-  onChange: (parts: Part[]) => void;
-}) {
-  const ids = useRef<number[]>([]);
-  // Parts replaced from outside (Edit, switching body type) get fresh rows.
-  if (ids.current.length !== parts.length) {
-    ids.current = parts.map(() => nextPartRowId++);
-  }
-  // The latest parts and onChange, for a read that finishes after later renders: onChange carries the
-  // latest form, so a read never reverts what was typed while it ran.
-  const latest = useRef({ parts, onChange });
-  latest.current = { parts, onChange };
-
-  // Read failures by row id, shown beside the file input.
-  const [readErrors, setReadErrors] = useState<Map<number, string>>(new Map());
-  const setError = (id: number, message: string | undefined) =>
-    setReadErrors((current) => {
-      const next = new Map(current);
-      if (message === undefined) next.delete(id);
-      else next.set(id, message);
-      return next;
-    });
-
-  const changeRow = (id: number, change: (part: Part) => Part) => {
-    const index = ids.current.indexOf(id);
-    if (index === -1) return; // removed while a file was read
-    const { parts: current, onChange: apply } = latest.current;
-    apply(current.map((part, i) => (i === index ? change(part) : part)));
-  };
-
-  const pick = async (id: number, file: File | undefined) => {
-    if (!file) return;
-    try {
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      setError(id, undefined);
-      changeRow(id, (part) => ({
-        kind: 'file',
-        name: part.name,
-        filename: file.name,
-        contentType: file.type,
-        bytes,
-      }));
-    } catch (error) {
-      setError(id, `Could not read ${file.name}: ${errorText(error)}`);
-      changeRow(id, (part) => ({
-        kind: 'file',
-        name: part.name,
-        filename: '',
-        contentType: '',
-        bytes: new Uint8Array(),
-      }));
-    }
-  };
-
-  const add = (part: Part) => {
-    ids.current = [...ids.current, nextPartRowId++];
-    onChange([...parts, part]);
-  };
-
-  return (
-    <fieldset>
-      <legend>Parts</legend>
-      {parts.map((part, index) => {
-        const n = index + 1;
-        const id = ids.current[index] ?? -1;
-        return (
-          <div key={id} className="row">
-            <input
-              aria-label={`Part name ${n}`}
-              value={part.name}
-              onChange={(e) => {
-                const name = e.target.value;
-                changeRow(id, (p) => ({ ...p, name }));
-              }}
-            />
-            {part.kind === 'field' ? (
-              <input
-                aria-label={`Part value ${n}`}
-                value={part.value}
-                onChange={(e) => {
-                  const value = e.target.value;
-                  changeRow(id, (p) =>
-                    p.kind === 'field' ? { ...p, value } : p,
-                  );
-                }}
-              />
-            ) : (
-              <>
-                <input
-                  // A part whose file changed from outside (Edit) gets a fresh input, not the last one picked.
-                  key={`${part.filename}:${part.bytes.length}`}
-                  type="file"
-                  aria-label={`Part file ${n}`}
-                  onChange={(e) => void pick(id, e.target.files?.[0])}
-                />
-                <span data-testid={`part-file-${n}`}>
-                  {noFilePicked(part)
-                    ? 'No file'
-                    : `${part.filename} · ${part.contentType || 'application/octet-stream'} · ${sizeText(part.bytes.length)}`}
-                </span>
-                {readErrors.has(id) ? (
-                  <span role="alert">{readErrors.get(id)}</span>
-                ) : null}
-              </>
-            )}
-            <button
-              type="button"
-              onClick={() => {
-                ids.current = ids.current.filter((_, i) => i !== index);
-                setError(id, undefined);
-                onChange(parts.filter((_, i) => i !== index));
-              }}
-            >
-              Remove
-            </button>
-          </div>
-        );
-      })}
-      <button
-        type="button"
-        onClick={() => add({ kind: 'field', name: '', value: '' })}
-      >
-        Add field
-      </button>
-      <button
-        type="button"
-        onClick={() =>
-          add({
-            kind: 'file',
-            name: '',
-            filename: '',
-            contentType: '',
-            bytes: new Uint8Array(),
-          })
-        }
-      >
-        Add file
-      </button>
-    </fieldset>
-  );
-}
-
 // Saved requests under their folders, by name, with "No folder" last (ADR 0004). Names may repeat within a folder;
 // method and URL tell entries apart (plan revision 2, W2). Folder names are unique, since a heading shows only the name.
 function SavedRequestList({
@@ -2459,122 +2134,6 @@ function EnvironmentsEditor({
         </button>
       </div>
     </section>
-  );
-}
-
-function RequestForm({
-  form,
-  replaced,
-  environment,
-  notice,
-  onChange,
-  canSend,
-  inFlight,
-  onSend,
-  onCancel,
-  onCopyCurl,
-}: {
-  form: Form;
-  /** formIdentity: changes when the form is replaced, not when it is typed in. */
-  replaced: number;
-  /** The environment the select shows: its base is drawn before a path URL. */
-  environment: { baseUrl: string } | undefined;
-  /** Shown under the request bar: where the form came from, or where its last send was recorded (screen 11). */
-  notice: ReactNode;
-  onChange: (form: Form) => void;
-  canSend: boolean;
-  inFlight: boolean;
-  onSend: () => void;
-  onCancel: () => void;
-  onCopyCurl: () => void;
-}) {
-  // Screen 01 opens on Body. Panels stay mounted while hidden, so what was typed and the editor survive a switch.
-  const [tab, setTab] = useState<'query' | 'headers' | 'body'>('body');
-  const body = form.body ?? { type: 'none' };
-  const tabs = [
-    ['query', 'Query', String(form.queryRows.length)],
-    ['headers', 'Headers', String(form.headerRows.length)],
-    ['body', 'Body', BODY_TYPES.find(([t]) => t === body.type)?.[1] ?? ''],
-  ] as const;
-  return (
-    <form
-      className="request-form"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (!inFlight) onSend();
-      }}
-    >
-      <RequestBar
-        method={form.method}
-        url={form.url}
-        environment={environment}
-        onMethod={(method) => onChange({ ...form, method })}
-        onUrl={(url) => onChange({ ...form, url })}
-        canSend={canSend}
-        inFlight={inFlight}
-        onCancel={onCancel}
-        onCopyCurl={onCopyCurl}
-      />
-      {notice}
-      <div className="tab-row">
-        <div role="tablist" aria-label="Request" className="tabs">
-          {tabs.map(([id, label, count]) => (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              id={`request-tab-${id}`}
-              aria-selected={tab === id}
-              aria-controls={`request-panel-${id}`}
-              onClick={() => setTab(id)}
-            >
-              {label} <span className="count">{count}</span>
-            </button>
-          ))}
-        </div>
-        <BodyTypePicker
-          body={body}
-          hidden={tab !== 'body'}
-          onChange={(next) => onChange({ ...form, body: next })}
-        />
-      </div>
-      <div
-        role="tabpanel"
-        id="request-panel-query"
-        aria-label="Query"
-        hidden={tab !== 'query'}
-      >
-        <RowsEditor
-          label="Query"
-          rows={form.queryRows}
-          onChange={(queryRows) => onChange({ ...form, queryRows })}
-        />
-      </div>
-      <div
-        role="tabpanel"
-        id="request-panel-headers"
-        aria-label="Headers"
-        hidden={tab !== 'headers'}
-      >
-        <RowsEditor
-          label="Header"
-          rows={form.headerRows}
-          onChange={(headerRows) => onChange({ ...form, headerRows })}
-        />
-      </div>
-      <div
-        role="tabpanel"
-        id="request-panel-body"
-        aria-label="Body"
-        hidden={tab !== 'body'}
-      >
-        <BodyEditor
-          body={body}
-          replaced={replaced}
-          onChange={(next) => onChange({ ...form, body: next })}
-        />
-      </div>
-    </form>
   );
 }
 

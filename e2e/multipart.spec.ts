@@ -13,6 +13,7 @@ import {
   startCaptureServer,
 } from '../test-support/capture-server';
 import {
+  bodyTypeButton,
   chooseBodyType,
   containing,
   launchWithTestDatabase,
@@ -68,10 +69,10 @@ async function sendMultipart(path: string, url: string) {
   await window.getByLabel('Method').selectOption('POST');
   await window.getByLabel('URL').fill(url);
   await chooseBodyType(window, 'multipart');
-  await button('Add field').click();
+  await button('Add text part').click();
   await window.getByLabel('Part name 1').fill('note');
   await window.getByLabel('Part value 1').fill('zażółć');
-  await button('Add file').click();
+  await button('Add file part').click();
   await window.getByLabel('Part name 2').fill('upload');
   await window.getByLabel('Part file 2').setInputFiles(path);
   await expect(window.getByTestId('part-file-2')).toContainText(
@@ -211,7 +212,7 @@ test.describe('the parts editor', () => {
   const startMultipart = async () => {
     const { window } = testApp;
     await chooseBodyType(window, 'multipart');
-    const remove = window.getByRole('button', { name: 'Remove' });
+    const remove = window.getByRole('button', { name: /^Remove part \d+$/ });
     while ((await remove.count()) > 0) await remove.first().click();
   };
   const button = (name: string) =>
@@ -223,13 +224,13 @@ test.describe('the parts editor', () => {
     await writeFile(path, 'held');
     await startMultipart();
     await showRequestTab(testApp.window, 'Body');
-    await button('Add file').click();
+    await button('Add file part').click();
     await window.getByLabel('Part name 1').fill('upload');
     await holdReads();
     await window.getByLabel('Part file 1').setInputFiles(path);
 
     await window.getByLabel('Part name 1').fill('renamed');
-    await button('Add field').click();
+    await button('Add text part').click();
     await window.getByLabel('Part name 2').fill('later');
     await releaseRead();
 
@@ -244,19 +245,155 @@ test.describe('the parts editor', () => {
     await writeFile(path, 'removed');
     await startMultipart();
     await showRequestTab(testApp.window, 'Body');
-    await button('Add file').click();
-    await button('Add field').click();
+    await button('Add file part').click();
+    await button('Add text part').click();
     await window.getByLabel('Part name 2').fill('kept');
     await holdReads();
     await window.getByLabel('Part file 1').setInputFiles(path);
 
-    await window.getByRole('button', { name: 'Remove' }).first().click();
+    await window
+      .getByRole('button', { name: 'Remove part 1', exact: true })
+      .click();
     await releaseRead();
     await testApp.window.evaluate(() => new Promise(requestAnimationFrame));
 
     await expect(window.getByLabel('Part name 1')).toHaveValue('kept');
     await expect(window.getByLabel('Part value 1')).toBeVisible();
     await expect(window.getByTestId('part-file-1')).toHaveCount(0);
+  });
+
+  // Request-editors plan, phase 5: a switch of kind starts the part over, so a read still running for the
+  // part's previous file must not land in it, even after File → Text → File.
+  test('a file read that finishes after the part was switched to Text and back is dropped', async () => {
+    const { window } = testApp;
+    const path = join(dir, 'switched.txt');
+    await writeFile(path, 'switched');
+    await startMultipart();
+    await showRequestTab(testApp.window, 'Body');
+    await button('Add file part').click();
+    await window.getByLabel('Part name 1').fill('upload');
+    await holdReads();
+    await window.getByLabel('Part file 1').setInputFiles(path);
+
+    const kind = window.getByRole('group', { name: 'Part kind 1' });
+    await kind.getByRole('button', { name: 'Text', exact: true }).click();
+    await kind.getByRole('button', { name: 'File', exact: true }).click();
+    await releaseRead();
+    await testApp.window.evaluate(() => new Promise(requestAnimationFrame));
+
+    await expect(window.getByTestId('part-file-1')).toHaveText('No file');
+    await expect(window.getByLabel('Part name 1')).toHaveValue('upload');
+  });
+
+  // Code review of request-editors (2026-12-08), 1: pressing the kind a part already has changes nothing, so a read
+  // still running lands.
+  test('pressing the kind a file part already has keeps a read that is still running', async () => {
+    const { window } = testApp;
+    const path = join(dir, 'same-kind.txt');
+    await writeFile(path, 'same');
+    await startMultipart();
+    await showRequestTab(testApp.window, 'Body');
+    await button('Add file part').click();
+    await holdReads();
+    await window.getByLabel('Part file 1').setInputFiles(path);
+    await window
+      .getByRole('group', { name: 'Part kind 1' })
+      .getByRole('button', { name: 'File', exact: true })
+      .click();
+    await releaseRead();
+
+    await expect(window.getByTestId('part-file-1')).toContainText(
+      'same-kind.txt',
+    );
+  });
+
+  // Code review of request-editors, 3: a read that finishes after the editor is gone must not bring the old form
+  // back over what was typed since.
+  test('a file read that finishes after the body type changed away from Multipart is dropped', async () => {
+    const { window } = testApp;
+    const path = join(dir, 'gone.txt');
+    await writeFile(path, 'gone');
+    await startMultipart();
+    await showRequestTab(testApp.window, 'Body');
+    await button('Add file part').click();
+    await holdReads();
+    await window.getByLabel('Part file 1').setInputFiles(path);
+    await chooseBodyType(window, 'text');
+    await window.getByLabel('URL').fill(`${capture.url}/after-switch`);
+    await releaseRead();
+    await testApp.window.evaluate(() => new Promise(requestAnimationFrame));
+
+    await expect(bodyTypeButton(window, 'text')).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expect(window.getByLabel('URL')).toHaveValue(
+      `${capture.url}/after-switch`,
+    );
+  });
+
+  // Code review of request-editors, 4: a saved request opened over a form with the same number of parts gets fresh
+  // rows, so a read for the previous form does not land in it.
+  test('a file read that finishes after a saved request with as many parts was opened is dropped', async () => {
+    const { window } = testApp;
+    const name = `Same count ${Date.now()}`;
+    const path = join(dir, 'previous.txt');
+    await writeFile(path, 'previous');
+    await button('New').click();
+    await window.getByLabel('URL').fill(`${capture.url}/same-count`);
+    await startMultipart();
+    await showRequestTab(testApp.window, 'Body');
+    await button('Add text part').click();
+    await window.getByLabel('Part name 1').fill('kept');
+    await window.getByLabel('Part value 1').fill('saved value');
+    await window.getByLabel('Saved request name').fill(name);
+    await button('Save').click();
+    await showSidebarTab(testApp.window, 'Saved');
+    const entry = testApp.window
+      .getByTestId('saved-requests')
+      .getByRole('listitem')
+      .filter({ hasText: name });
+    await expect(entry).toHaveCount(1);
+
+    await window
+      .getByRole('group', { name: 'Part kind 1' })
+      .getByRole('button', { name: 'File', exact: true })
+      .click();
+    await holdReads();
+    await window.getByLabel('Part file 1').setInputFiles(path);
+    await entry.getByRole('button', { name: new RegExp(`^${name}`) }).click();
+    await expect(window.getByLabel('Part value 1')).toHaveValue('saved value');
+    await releaseRead();
+    await testApp.window.evaluate(() => new Promise(requestAnimationFrame));
+
+    await expect(window.getByTestId('part-file-1')).toHaveCount(0);
+    await expect(window.getByLabel('Part value 1')).toHaveValue('saved value');
+    await showSidebarTab(testApp.window, 'History');
+  });
+
+  // Code review of request-editors, 5: after a failed read the part is empty again, as before the pick; the input must
+  // not keep the file, or picking the same file again is no change and nothing is read.
+  test('after a failed read the file input holds nothing, so the same file can be picked again', async () => {
+    const { window } = testApp;
+    const path = join(dir, 'again.txt');
+    await writeFile(path, 'again');
+    await startMultipart();
+    await showRequestTab(testApp.window, 'Body');
+    await button('Add file part').click();
+    await testApp.window.evaluate(() => {
+      const original = File.prototype.arrayBuffer;
+      File.prototype.arrayBuffer = function () {
+        File.prototype.arrayBuffer = original;
+        return Promise.reject(new Error('read refused'));
+      };
+    });
+    await window.getByLabel('Part file 1').setInputFiles(path);
+    await expect(
+      window.getByRole('alert').filter({ hasText: 'read refused' }),
+    ).toHaveText(/^Could not read again\.txt: read refused/);
+    await expect(window.getByTestId('part-file-1')).toHaveText('No file');
+
+    expect(await window.getByLabel('Part file 1').inputValue()).toBe('');
   });
 
   test('after a row is removed, no file input shows the removed row’s file', async () => {
@@ -267,14 +404,16 @@ test.describe('the parts editor', () => {
     await writeFile(b, 'b');
     await startMultipart();
     await showRequestTab(testApp.window, 'Body');
-    await button('Add file').click();
+    await button('Add file part').click();
     await window.getByLabel('Part file 1').setInputFiles(a);
     await expect(window.getByTestId('part-file-1')).toContainText('first.txt');
-    await button('Add file').click();
+    await button('Add file part').click();
     await window.getByLabel('Part file 2').setInputFiles(b);
     await expect(window.getByTestId('part-file-2')).toContainText('second.txt');
 
-    await window.getByRole('button', { name: 'Remove' }).first().click();
+    await window
+      .getByRole('button', { name: 'Remove part 1', exact: true })
+      .click();
 
     await expect(window.getByTestId('part-file-1')).toContainText('second.txt');
     expect(await window.getByLabel('Part file 1').inputValue()).not.toContain(

@@ -206,7 +206,7 @@ test('a saved request with a 17 MiB file sends the same bytes after the file is 
   await window.getByLabel('Method').selectOption('POST');
   await window.getByLabel('URL').fill(`${capture.url}/upload`);
   await chooseBodyType(window, 'multipart');
-  await button('Add file').click();
+  await button('Add file part').click();
   await window.getByLabel('Part name 1').fill('upload');
   await window.getByLabel('Part file 1').setInputFiles(path);
   await expect(window.getByTestId('part-file-1')).toContainText('upload.bin');

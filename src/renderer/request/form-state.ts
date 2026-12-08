@@ -3,7 +3,31 @@ import type { CompletionDoc, SendDoc } from '../../core/call-schema';
 import { isPath } from '../../core/url';
 import type { RequestForm } from '../../shared/ipc-contract';
 
-type Row = readonly [string, string];
+export type Row = [string, string];
+
+// A file row before a file is picked. A picked file always has a name (File.name).
+export const noFilePicked = (part: BodyPart) =>
+  part.kind === 'file' && part.filename === '' && part.bytes.length === 0;
+const nonEmpty = (rows: Row[]) => rows.filter(([name]) => name.trim() !== '');
+// Nameless rows are ignored, as the form has always done for query and header rows. What Send, Save and curl use.
+export const requestOf = (form: RequestForm) => ({
+  ...form,
+  queryRows: nonEmpty(form.queryRows),
+  headerRows: nonEmpty(form.headerRows),
+  ...(form.body?.type === 'form'
+    ? { body: { type: 'form' as const, rows: nonEmpty(form.body.rows) } }
+    : {}),
+  ...(form.body?.type === 'multipart'
+    ? {
+        body: {
+          ...form.body,
+          parts: form.body.parts.filter(
+            (part) => part.name.trim() !== '' && !noFilePicked(part),
+          ),
+        },
+      }
+    : {}),
+});
 
 /** The URL as screen 01 draws it: the environment's base dimmed before a path, the path bright, the query violet. */
 export interface UrlRuns {

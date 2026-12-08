@@ -2084,3 +2084,227 @@ button.link {
 .request-group .history-row[aria-expanded='true'] {
   background: var(--raised);
 }
+
+/* Screen 07: name/value tables for Query, Headers and the Form body. */
+.kv-table {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 4px;
+}
+.kv-head,
+.kv-row {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 4.4fr) 28px;
+  gap: 8px;
+  align-items: center;
+}
+.kv-head span {
+  color: var(--faint);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+  padding-left: 2px;
+}
+.kv-row input {
+  min-width: 0;
+  height: 34px;
+  font-family: var(--mono);
+  font-size: 13px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 0 11px;
+  color: var(--text);
+}
+.kv-row input.kv-name {
+  color: var(--accent);
+}
+.kv-row input:focus {
+  border-color: var(--border-strong);
+  outline: none;
+}
+.kv-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--faint);
+}
+.kv-remove:hover,
+.kv-remove:focus-visible {
+  color: var(--text);
+}
+.kv-add {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 2px;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font-size: 13px;
+}
+.kv-add:hover {
+  text-decoration: underline;
+}
+.kv-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 8px 0 0;
+  padding: 0 2px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.kv-note svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--faint);
+}
+
+/* Screen 07: a header Send would refuse, outlined in its row, and why under the table. */
+.kv-row.refused input,
+.kv-row.refused input.kv-name {
+  border-color: var(--err);
+}
+.kv-row.refused input.kv-name {
+  color: var(--err);
+}
+.kv-refused {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: #f871711a;
+  color: var(--err);
+  font-size: 12px;
+}
+.kv-refused svg {
+  flex: none;
+  margin-top: 1px;
+}
+
+/* Screen 07: the multipart parts table. */
+.parts-table {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 4px;
+}
+.parts-head,
+.parts-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) auto minmax(0, 3.6fr) 28px;
+  gap: 8px;
+  align-items: center;
+}
+.parts-head span {
+  color: var(--faint);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+  padding-left: 2px;
+}
+.parts-head span:nth-child(2) {
+  width: 112px;
+}
+.parts-row input.kv-name,
+.parts-row input.part-value {
+  min-width: 0;
+  height: 36px;
+  font-family: var(--mono);
+  font-size: 13px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 0 11px;
+  color: var(--text);
+}
+.parts-row input.kv-name {
+  color: var(--accent);
+}
+.parts-row input:focus {
+  border-color: var(--border-strong);
+  outline: none;
+}
+.part-kind {
+  width: 112px;
+}
+.part-kind button {
+  flex: 1;
+}
+.part-file {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  height: 36px;
+  padding: 0 4px 0 11px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  color: var(--muted);
+}
+.part-file svg {
+  flex: none;
+}
+.part-file .file {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.part-file .filename {
+  font-family: var(--mono);
+  font-size: 13px;
+  color: var(--text);
+}
+.part-file .size,
+.part-file .none {
+  font-size: 12px;
+  color: var(--faint);
+}
+.part-file .choose {
+  flex: none;
+  padding: 5px 12px;
+  border-radius: 6px;
+  background: var(--raised);
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+.part-file .choose:hover {
+  color: var(--text);
+}
+.part-file .choose:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.part-error {
+  grid-column: 1 / -1;
+  font-size: 12px;
+}
+.parts-add {
+  display: flex;
+  gap: 18px;
+}
+.kv-note.copy {
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.kv-note.copy svg {
+  color: var(--accent);
+}

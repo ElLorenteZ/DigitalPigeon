@@ -61,7 +61,7 @@ test('edit a past call, export it as curl, and see a refused header explained', 
 
   // Clear the form, so that what Edit puts there can only have come from the call.
   await window.getByLabel('URL').fill('');
-  await button('Remove').click();
+  await button('Remove header 1').click();
   await history.first().getByRole('button').first().click();
 
   await button('Copy call as curl').click();

@@ -101,7 +101,7 @@ test('the result of a replay comes into view even below a tall form', async () =
   await expect(testApp.window.getByTestId('result')).toBeInViewport();
 
   for (let left = 25; left > 0; left -= 1) {
-    await button('Remove').first().click();
+    await button('Remove header 1').click();
   }
 });
 

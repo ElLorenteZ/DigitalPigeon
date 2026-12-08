@@ -44,13 +44,18 @@ async function sendStored(value: string) {
   await window.getByLabel('URL').fill(`${capture.url}/${value}`);
   await chooseBodyType(window, 'multipart');
   // The form keeps parts from the previous send; start from none.
-  while ((await window.getByRole('button', { name: 'Remove' }).count()) > 0) {
-    await window.getByRole('button', { name: 'Remove' }).first().click();
+  while (
+    (await window.getByRole('button', { name: /^Remove part \d+$/ }).count()) >
+    0
+  ) {
+    await window
+      .getByRole('button', { name: 'Remove part 1', exact: true })
+      .click();
   }
-  await button('Add field').click();
+  await button('Add text part').click();
   await window.getByLabel('Part name 1').fill('which');
   await window.getByLabel('Part value 1').fill(value);
-  await button('Add file').click();
+  await button('Add file part').click();
   await window.getByLabel('Part name 2').fill('upload');
   await window.getByLabel('Part file 2').setInputFiles(path);
   await expect(window.getByTestId('part-file-2')).toContainText(`${value}.txt`);

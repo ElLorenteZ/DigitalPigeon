@@ -1,11 +1,11 @@
 ---
 change_id: request-editors
 title: Restyle the query, headers, form and multipart editors, and move the request form out of app.tsx
-status: new
+status: closed
 ticket: null
 created: 2026-12-06
-updated: 2026-12-06
-closed: null
+updated: 2026-12-08
+closed: 2026-12-08
 produced-by: lz-change
 ---
 
@@ -49,3 +49,6 @@ archived. The intent is M3 slice 3 of `context/foundation/roadmap.md`:
   Pencil MCP only.
 - Calibration from the roadmap: about one day and one code-review pass per slice; keep accessible names stable where
   the design allows.
+- Outcome (closed 2026-12-08): built in 6 phases, each verified in `progress.md`; review verdict merge-with-fixes, F1
+  and F2 fixed, F3 and F4 accepted, /code-review passes 1–3 triaged (F5). Opened as draft PR #21; not merged at close.
+  Open: the author's judgement of the screen 07 screenshots (M3 exit criterion 1).

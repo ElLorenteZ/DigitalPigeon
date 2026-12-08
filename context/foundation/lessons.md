@@ -1,7 +1,7 @@
 ---
 produced-by: lz-lessons
-updated: 2026-12-06
-standing-rules: 7
+updated: 2026-12-08
+standing-rules: 8
 ---
 
 # Lessons
@@ -148,6 +148,25 @@ demand and binds nothing.
 - **Check:** In new or changed scenarios, every `history().nth(…)` or `history().count()` / `toHaveCount(before + n)`
   sits after the scenario sets the Environment select (and the status filter, if it was used) and with no send in
   flight; other History lookups filter by a URL unique to the run.
+
+### Run a check that predicts what an action will do on the input that action builds
+
+- **Rule:** A renderer check that predicts the result of Send, Save or an export (a refused row, an unsaved marker)
+  runs on the request the action itself builds — `requestOf(form)` — and calls the action's own functions where they
+  exist, instead of checking the form as typed or copying rules. Its test compares the check with the action's
+  function on the same input, including a form that the filtering changes (a nameless row, an unpicked file part).
+- **Because:** `requestOf` drops nameless rows and unnamed or unpicked parts before Send and Save. A check on the form
+  as typed, or on a copy of the rules, agrees with the action on ordinary input and disagrees only where the
+  filtering or a later rule change applies. A parity test fed the same unfiltered input to both sides stays green.
+- **Incidents:** request-header-bar (2026-12-06: "Unsaved changes" was planned on the `RequestForm` shape and moved to
+  `requestOf(form)` in phase 2; code review then found the baseline side not passed through `requestOf`, so a
+  request stored with a nameless row opened as unsaved — shown red at `request-header.spec.ts:592`),
+  request-editors (2026-12-07: plan revision 1 checked refused headers on the form as typed, which marked a typed
+  `Content-Type` as refused when the only multipart part was unpicked and Send would accept it; caught by plan
+  review). Different mechanisms: a compare against Save, and a refusal check against Send.
+- **Promoted:** 2026-12-08, from the review's lessons candidates (`request-editors/review.md`).
+- **Check:** For each renderer function in the diff that predicts an action's result, its input is built by
+  `requestOf` (or the action's own builder), and its test holds a case where the filtering changes the outcome.
 
 ## Observation log
 
@@ -421,3 +440,11 @@ label, and "curl" contains "url". Fixed by naming the button through its content
 "Copy as "). First occurrence. A second would justify a rule on labels that contain another control's label, or on
 using `exact: true` for short labels such as "URL".
 Source: `context/changes/request-header-bar/progress.md` phase 1 (lz-build); `review.md`, Lessons candidates.
+
+### 2026-12-08 — `diff-vs-plan.sh` reads the first section of a routed phase
+
+body-code-editor (F6), containerized-application and request-editors (F3): the lz-review script reports a phase as
+`in-progress` when the phase was routed between executors, because it reads the first `**Status:**` of the phase;
+the progress schema makes the last section authoritative. Each review read the ledger and recorded it as no drift.
+Not a rule for this repository: the defect is in the toolkit's script, outside the repo, and the fix belongs there.
+Source: `context/archive/request-editors/raw/review.md` F3, Lessons candidates.

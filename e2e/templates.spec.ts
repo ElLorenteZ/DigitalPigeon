@@ -98,6 +98,11 @@ test('the filter narrows the tree by path or name, and says when nothing matches
   const { window } = testApp;
   await window.getByRole('tab', { name: 'Templates', exact: true }).click();
   const filter = window.getByLabel('Filter templates');
+  // A folded source opens when a filter is set, so its matches show (code review 1).
+  await tree().locator('summary', { hasText: 'Orders API' }).click();
+  await expect(
+    tree().getByRole('button', { name: /^GET \/orders\b/ }),
+  ).toBeHidden();
   await filter.fill('customers');
   await expect(
     tree().getByRole('button', { name: /\/customers/ }),

@@ -77,3 +77,29 @@ $ LC_ALL=C grep -rln $'\xef\xbb\xbf' src e2e test-support
 Differences from screen 05: no "Folder" button (D1); the ⌘K hint is not drawn in this filter (⌘K is History's).
 
 PASS. **Drift:** none.
+
+## Code review fixes — pass 1 (2026-12-09)
+
+`/code-review main...templates-tree`: 6 findings, all **fixed**.
+
+1. (important) A folded section hid its matches while filtering — sections are keyed by whether a filter is set, so
+   they remount open when one is.
+2. (important) An old filter hid newly imported templates — a finished import (`outcome`) clears the filter.
+3. The filter missed directory and source names — it matches path, name, directory and source.
+4. Directory count showed the total under a filter — source and directory counts follow the rows shown.
+5. Duplicate CSS rules — merged into the existing `.tree summary`, `.tree summary .count`, `.template-row .path`.
+6. (pre-existing) Empty-state text named only OpenAPI JSON — now "OpenAPI JSON or WSDL".
+
+```
+$ npx playwright test e2e/templates.spec.ts --repeat-each=3
+  18 passed (8.8s)
+red — sections not remounted (count 1), whole file:
+    Expected: not 0
+    Received: 0
+    > 109 |   ).not.toHaveCount(0);
+$ npm run test:unit      Tests  566 passed (566)
+$ npm run test:e2e       183 passed (2.3m)
+```
+
+Item 2 has no scenario (it needs a second import under a filter); checked by reading. No review pass has run on these
+fixes (author's session instruction).

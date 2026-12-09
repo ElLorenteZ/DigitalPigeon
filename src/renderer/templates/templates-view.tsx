@@ -7,7 +7,7 @@ import {
   Search,
   Upload,
 } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   type ParsedSpec,
   groupOperations,
@@ -34,15 +34,25 @@ export function TemplatesTree({
   onOpen: (id: string) => void;
 }) {
   const total = sources.reduce((n, s) => n + s.templates.length, 0);
-  // Screen 05's filter: narrows the tree to templates whose path or name holds the text; sources and directories with
-  // none are hidden while it is set. Counts stay what each holds (templates-tree).
+  // Screen 05's filter: narrows the tree to templates whose path, name, directory or source holds the text; sources
+  // and directories with none are hidden while it is set, and counts follow the rows shown (templates-tree, code
+  // review 1).
   const [filter, setFilter] = useState('');
   const query = filter.trim().toLowerCase();
-  const matches = (t: TemplateSource['templates'][number]) =>
-    query === '' ||
-    t.path.toLowerCase().includes(query) ||
-    t.name.toLowerCase().includes(query);
-  const shown = sources.filter((s) => s.templates.some(matches));
+  const filtering = query !== '';
+  const matches = (
+    source: TemplateSource,
+    t: TemplateSource['templates'][number],
+  ) =>
+    !filtering ||
+    [t.path, t.name, t.directory, source.name].some((text) =>
+      text.toLowerCase().includes(query),
+    );
+  const shown = sources.filter((s) => s.templates.some((t) => matches(s, t)));
+  // A finished import clears the filter, so its new templates are on screen (code review 1, 2).
+  useEffect(() => {
+    if (outcome) setFilter('');
+  }, [outcome]);
   return (
     <section className="templates" data-testid="templates-tree">
       <div className="title-row">
@@ -80,7 +90,7 @@ export function TemplatesTree({
       ) : null}
       {sources.length === 0 ? (
         <p className="empty">
-          No templates yet. Import an OpenAPI JSON file to make one per
+          No templates yet. Import an OpenAPI JSON or WSDL file to make one per
           operation.
         </p>
       ) : null}
@@ -92,13 +102,16 @@ export function TemplatesTree({
       <ul className="tree">
         {shown.map((source) => {
           const directories = new Map<string, typeof source.templates>();
-          for (const t of source.templates.filter(matches)) {
+          const listed = source.templates.filter((t) => matches(source, t));
+          for (const t of listed) {
             const group = directories.get(t.directory);
             if (group) group.push(t);
             else directories.set(t.directory, [t]);
           }
           return (
-            <li key={source.id}>
+            // Keyed by whether a filter is set, so every section opens when one is (a folded section would hide its
+            // matches; code review 1, 1).
+            <li key={`${source.id}:${filtering}`}>
               <details open>
                 <summary>
                   <ChevronDown size={12} className="chev" aria-hidden="true" />
@@ -116,11 +129,11 @@ export function TemplatesTree({
                     />
                   )}
                   <span className="source-name">{source.name}</span>
-                  <span className="count">{source.templates.length}</span>
+                  <span className="count">{listed.length}</span>
                 </summary>
                 <ul>
                   {[...directories].map(([directory, templates]) => (
-                    <li key={directory}>
+                    <li key={`${directory}:${filtering}`}>
                       <details open>
                         <summary>
                           <ChevronDown
@@ -134,13 +147,7 @@ export function TemplatesTree({
                             aria-hidden="true"
                           />
                           <span className="dir-name">{directory}</span>
-                          <span className="count">
-                            {
-                              source.templates.filter(
-                                (t) => t.directory === directory,
-                              ).length
-                            }
-                          </span>
+                          <span className="count">{templates.length}</span>
                         </summary>
                         <ul>
                           {templates.map((t) => (

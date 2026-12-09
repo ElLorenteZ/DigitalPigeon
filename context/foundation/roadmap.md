@@ -80,7 +80,7 @@ needs a change there is re-cut.
 | 6 | Environment pill, menu and dialog | The title-bar pill opens the environment menu; "Manage environments…" opens the dialog of screen 08; the detected-environment state shows | 01, 08, 09, 11 | done 2026-12-09 | `environment-pill` |
 | 7 | History and Saved sidebars | History: search, filters, status combo, By request / By day, group rows as screens 01 and 09. Saved: folder sections, in-place confirmation, New folder, empty state as screens 06 and 11 | 01, 06, 09, 11 | done 2026-12-09 | `history-sidebar`, `saved-sidebar` |
 | 8 | Search results table | Screen 04: facets, chips, table with hover actions, masked auth labels | 04 | done 2026-12-09 | `search-results` |
-| 9 | Templates tree and import dialog | Screen 05: filter, tree chevrons and icons, dialog layout | 05 | later | — |
+| 9 | Templates tree and import dialog | Screen 05: filter, tree chevrons and icons, dialog layout | 05 | done 2026-12-09 | `templates-tree` |
 | 10 | System states sweep | Each remaining card of screens 03 and 11 (database down or not configured, server unreachable, in flight, not recorded, empty results, delete with undo) matches its app state; status bar and toasts match | 03, 11 | later | — |
 
 **Carried into later slices** (from `response-panel` code review, 2026-12-09):
@@ -116,8 +116,9 @@ needs a change there is re-cut.
   the "Filters" button that opens search. And whether ⌘K focuses search.
 - Slice 8, decided 2026-12-09 (agent, under the author's "don't ask" instruction): the auth facet's sub-label is
   dropped (no stored source); the design's column overlap is left in the drawing.
-- Slice 9: the "Folder" button and the "Target directory" picker are template features that were never built
-  (templates are filed by their source; M2 decision of 2026-11-22). Build them or remove them from screen 05.
+- Slice 9, decided 2026-12-09 (agent, under the author's "don't ask" instruction): the "Folder" button, the "Target
+  directory" picker and the base-address option are not built (they need `src/core/`); the author decides whether to
+  build them or remove them from screen 05.
 - Before slice 8: screen 04's URL column overlaps the Environment column in the design; fix the design first.
 - Any slice touching the status bar: the design reads "v0.1 · M1"; the app's version is `0.0.2-alfa`.
 

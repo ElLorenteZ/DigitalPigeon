@@ -1,11 +1,11 @@
 ---
 change_id: templates-tree
 title: Templates tree and import dialog as screen 05 — filter, chevrons, source and folder icons
-status: new
+status: closed
 ticket: null
 created: 2026-12-09
 updated: 2026-12-09
-closed: null
+closed: 2026-12-09
 produced-by: lz-change
 ---
 
@@ -31,3 +31,4 @@ environment's base address" option, which screen 05 draws but were never built �
 - Author instruction for this session (2026-12-09): no questions; decisions follow the design unless they need a
   change outside M3's boundary.
 - Branch: `templates-tree`.
+- Outcome (2026-12-09): shipped — 3 phases, 1 code review pass, lz-review merge.

@@ -485,3 +485,13 @@ running"); every failing file passed alone, and the suite passed in 2.0 minutes 
 `curl.int.test.ts` timeout entry above (same machine, same day): both are environment, not code. Not a rule: the
 response is to check `uptime` and rerun the failing files alone before debugging, and to record both in the ledger.
 Source: `context/archive/call-record/raw/progress.md`, "Full e2e after pass 2's fixes".
+
+### 2026-12-09 — A stub left in place changed every later scenario in its file
+
+`environments.spec.ts` "a held choice …" stubbed `setActiveEnvironment` with an answer that never called the real
+operation and never restored it. Every later choice in the file was answered "ok" and not stored; no scenario read
+the stored choice until `environment-pill` added one, which failed only under `--repeat-each`. Related to the
+`call-record` entry above (a stub answering with its own ids), but a different mechanism: that stub was wrong for
+its own scenario, this one leaked into others. Two findings, not one rule yet. A candidate check for this one: every
+`stubOperation` is restored (after `settle`) before its scenario ends.
+Source: `context/archive/environment-pill/raw/progress.md`, Phase 2.

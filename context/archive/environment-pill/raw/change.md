@@ -1,11 +1,11 @@
 ---
 change_id: environment-pill
 title: Environment pill and menu in the title bar, and the environments dialog (screens 01, 08, 09, 11)
-status: new
+status: closed
 ticket: null
 created: 2026-12-09
 updated: 2026-12-09
-closed: null
+closed: 2026-12-09
 produced-by: lz-change
 ---
 
@@ -38,3 +38,4 @@ merge directly to master until the roadmap is completed" (author, 2026-12-09). N
 - Author instruction for this session (2026-12-09): no questions; merge each slice to `main` once its gates pass;
   decisions follow the design and are recorded as agent decisions.
 - Branch: `environment-pill`.
+- Outcome (2026-12-09): shipped — 4 phases done, 2 code review passes, lz-review merge.

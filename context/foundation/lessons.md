@@ -1,6 +1,6 @@
 ---
 produced-by: lz-lessons
-updated: 2026-12-08
+updated: 2026-12-09
 standing-rules: 8
 ---
 
@@ -121,8 +121,9 @@ demand and binds nothing.
   into 4 literal U+FEFF characters, review F7, accepted; the same change left 2 in `src/renderer/app.tsx`),
   saved-requests-and-environments (commit 41d00ed: 1 literal U+FEFF in `src/core/saved-request-store.int.test.ts:77`,
   not noticed by its review), body-code-editor (2026-12-04: the agent's Write tool put literal U+FEFF into
-  `body-text.ts`, `body-text.test.ts` and `e2e/body-editor.spec.ts`; caught by a byte search and replaced). Different
-  mechanisms: a formatter, and file writes in two changes.
+  `body-text.ts`, `body-text.test.ts` and `e2e/body-editor.spec.ts`; caught by a byte search and replaced),
+  response-panel (2026-12-08: an agent file write put one literal into `e2e/bodies.spec.ts:490`; caught by the
+  check in phase 6). Different mechanisms: a formatter, and file writes in three changes.
 - **Promoted:** 2026-12-05. On that date `oxfmt` (the version installed) kept a `'\uFEFF'` escape unchanged when it
   formatted `body-text.ts`, so the formatter's part may no longer apply.
 - **Check:** `LC_ALL=C grep -rln $'\xef\xbb\xbf' src e2e test-support` prints nothing. The 7 older literals in
@@ -448,3 +449,21 @@ body-code-editor (F6), containerized-application and request-editors (F3): the l
 the progress schema makes the last section authoritative. Each review read the ledger and recorded it as no drift.
 Not a rule for this repository: the defect is in the toolkit's script, outside the repo, and the fix belongs there.
 Source: `context/archive/request-editors/raw/review.md` F3, Lessons candidates.
+
+### 2026-12-09 — A restyle of a shared class reached a component outside the change
+
+response-panel (lz-review F1): phase 5 rewrote `.strip-toggle` as the responses strip's switch. The History sidebar's
+"Split by auth" button (`app.tsx`, slice 7, named in plan.md's Out of scope) uses the same class, and lost its border
+and pressed tint. The plan named the button as out of scope but not that it shares the class; the ledger did not
+record it. Found by reading the CSS diff in review; fixed by scoping the new rules to `.responses-strip`. First
+occurrence. A second would justify a rule such as: before restyling a class, `grep` its uses in `src/renderer/`, and
+scope the new rules to the in-scope container when any use is outside the change.
+Source: `context/archive/response-panel/raw/review.md` F1; `raw/progress.md`, "Review fixes — review.md F1".
+
+### 2026-12-09 — `curl.int.test.ts` "a command at the limit sends" times out on this machine
+
+response-panel: the test took about 7 s against Vitest's 5 s default in two full integration runs and on `main`
+(`aa9354d`), then passed in a third run; it passed on 2026-12-08. `/usr/bin/curl` reports `x86_64-apple-darwin26.0`.
+No source change caused it. A timeout raise or a look at the curl install is the author's call. A second slow
+timing-bound test would point at the machine rather than the test.
+Source: `context/archive/response-panel/raw/progress.md`, "Code review fixes — pass 1" and "pass 3".

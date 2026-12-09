@@ -1,0 +1,153 @@
+import { FileText, Lock, Timer } from 'lucide-react';
+import { type ReactNode, useState } from 'react';
+import { bodyKind } from '../../core/body-format';
+import type { CompletionDoc, SendDoc } from '../../core/call-schema';
+import { sizeText } from '../text';
+import { BodyText } from './body-view';
+import { msText, shortId, statusClass, statusLabel } from './call-text';
+import { HeaderTable } from './header-table';
+import { RequestAsSent } from './request-as-sent';
+
+// The Body tab's count names what the body is, as screen 01 does: JSON, XML, or Text for anything else.
+const KIND_LABEL = { json: 'JSON', xml: 'XML', raw: 'Text' } as const;
+
+// The response as screens 01 and 09 show it: a header row with the status pill, duration, size, and when it was
+// recorded with the id of its call, then Body and Headers tabs. Panels stay mounted, so the body editor keeps its place across a switch.
+export function CompletionView({
+  completion,
+  heading = true,
+  strip = null,
+  recordId,
+  request,
+  recorded = true,
+}: {
+  completion: CompletionDoc;
+  /** False for a response that arrived but could not be stored: it shows no Recorded chip. */
+  recorded?: boolean;
+  /** The call this response belongs to, named in the Recorded chip. The call record names it in its breadcrumb. */
+  recordId?: string;
+  /** The responses strip, under the header (slice 7). */
+  strip?: ReactNode;
+  /** The call record names the column itself, so it leaves this heading out. */
+  heading?: boolean;
+  /** The request this response answered; adds the "Request as sent" tab (screen 01). */
+  request?: SendDoc['request'] | undefined;
+}) {
+  const [tab, setTab] = useState<'body' | 'headers' | 'request'>('body');
+  // Mounted the first time its tab is chosen, then kept: a stored request body is read only when asked for.
+  const [requestShown, setRequestShown] = useState(false);
+  // The tab row's place for the body's Pretty / Raw switch. Held in state so the body renders into it once it exists.
+  const [controls, setControls] = useState<HTMLElement | null>(null);
+  const duration = msText(completion.durationMs);
+  if ('error' in completion) {
+    return (
+      <div className="response">
+        <div className="response-header">
+          {heading ? <h2>Response</h2> : null}
+          <span className="status-pill err">{completion.error.code}</span>
+        </div>
+        {strip}
+        <p data-testid="response-error">
+          {completion.error.code}: {completion.error.message} ({duration})
+        </p>
+      </div>
+    );
+  }
+  const { status, headers, body } = completion.response;
+  return (
+    <div className="response">
+      <div className="response-header">
+        {heading ? <h2>Response</h2> : null}
+        <span
+          data-testid="response-status"
+          className={`status-pill ${statusClass(status)}`}
+        >
+          {statusLabel(status)}
+          <span className="sr-only"> · {duration}</span>
+        </span>
+        <span className="meta">
+          <Timer size={13} aria-hidden="true" />
+          {duration}
+        </span>
+        <span className="meta">
+          <FileText size={13} aria-hidden="true" />
+          {sizeText(body.length)}
+        </span>
+        <span className="spacer" />
+        {recorded ? (
+          <span className="recorded-chip" data-testid="response-recorded">
+            <Lock size={12} aria-hidden="true" />
+            Recorded · {completion.completedAt.toLocaleString()}
+            {recordId === undefined ? null : (
+              <span className="record-id">#{shortId(recordId)}</span>
+            )}
+          </span>
+        ) : null}
+      </div>
+      {strip}
+      <div className="tab-row">
+        <div role="tablist" aria-label="Response" className="tabs">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'body'}
+            onClick={() => setTab('body')}
+          >
+            Body <span className="count">{KIND_LABEL[bodyKind(headers)]}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'headers'}
+            onClick={() => setTab('headers')}
+          >
+            Headers <span className="count">{headers.length}</span>
+          </button>
+          {request ? (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'request'}
+              onClick={() => {
+                setTab('request');
+                setRequestShown(true);
+              }}
+            >
+              Request as sent{' '}
+              <span className="count">{request.headers.length}</span>
+            </button>
+          ) : null}
+        </div>
+        <span
+          ref={setControls}
+          className="tab-controls"
+          hidden={tab !== 'body'}
+        />
+      </div>
+      <div
+        role="tabpanel"
+        aria-label="Response headers"
+        hidden={tab !== 'headers'}
+      >
+        <HeaderTable testId="response-headers" headers={headers} />
+      </div>
+      <div role="tabpanel" aria-label="Response body" hidden={tab !== 'body'}>
+        <BodyText
+          testId="response-body"
+          body={body}
+          headers={headers}
+          controls={controls}
+        />
+      </div>
+      {request && requestShown ? (
+        <div
+          role="tabpanel"
+          aria-label="Request as sent"
+          hidden={tab !== 'request'}
+        >
+          <RequestAsSent request={request} testIdPrefix="sent-request" />
+        </div>
+      ) : null}
+    </div>
+  );
+}

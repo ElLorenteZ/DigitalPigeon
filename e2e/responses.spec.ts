@@ -186,7 +186,9 @@ test('Split by auth keeps only the responses sent with the same auth, here and o
     await expect(split).toHaveAttribute('aria-pressed', 'true');
     await expect(chips()).toHaveCount(1);
     await expect(strip()).toContainText('1 kept');
-    await expect(strip()).toContainText('Cookie: session=x');
+    // The strip names the auth kept without showing a short credential (response-panel, code review 3).
+    await expect(strip()).toContainText('1 kept · Cookie … only');
+    await expect(strip()).not.toContainText('session=x');
     await expect(strip()).toBeInViewport();
 
     await row(200).click();
@@ -215,5 +217,104 @@ test('Split by auth keeps only the responses sent with the same auth, here and o
     await window.evaluate(() => localStorage.removeItem('dp.splitByAuth'));
     await window.reload();
     await expect(window.getByTestId('db-status')).toContainText('up');
+  }
+});
+
+// response-panel, phase 2: the Recorded chip names the call whose response is shown, also after picking another one
+// from the strip. Each call's id is read from its call record's breadcrumb. The path is unique to the run, so the
+// strip holds only this scenario's two calls.
+test('the Recorded chip shows the id of the call on screen, and of a response picked from the strip', async () => {
+  const { window } = testApp;
+  const path = `/recorded-${Date.now()}`;
+  const recorded = () =>
+    window.getByTestId('result').getByTestId('response-recorded');
+  // The panel shows one call at a time: the id is read once it is no longer the previous call's.
+  const idOf = async (status: number, previous = '') => {
+    await window
+      .getByTestId('history')
+      .getByRole('button', { name: new RegExp(`^GET .*${path} — ${status}`) })
+      .click();
+    const id = window
+      .getByTestId('call-panel')
+      .getByRole('navigation', { name: 'Breadcrumb' })
+      .locator('code');
+    await expect(id).toHaveText(/^#/);
+    await expect(id).not.toHaveText(previous);
+    return (await id.textContent()) ?? '';
+  };
+  await sendWith(`${capture.url}${path}`, 201, 'older');
+  await sendWith(`${capture.url}${path}`, 202, 'newer');
+  const older = await idOf(201);
+  const newer = await idOf(202, older);
+  await showRequest(window);
+
+  await expect(chips()).toHaveCount(2);
+  await expect(recorded()).toContainText(newer);
+  await chips().filter({ hasText: '201' }).click();
+  await expect(chips().filter({ hasText: '201' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(recorded()).toContainText(older);
+  await expect(recorded()).not.toContainText(newer);
+});
+
+// response-panel, phase 4 (T2.10): "Request as sent" shows the request of the response on screen. After a pick from the
+// strip it is the picked call's request, not the one just sent. The path is unique to the run.
+test('Request as sent shows the request of the response on screen, also after picking another from the strip', async () => {
+  const { window } = testApp;
+  const path = `/sent-${Date.now()}`;
+  const result = window.getByTestId('result');
+  const sent = () => result.getByTestId('sent-request-headers');
+  try {
+    await showRequestTab(window, 'Headers');
+    await button('Add header').click();
+    await window.getByLabel('Header name 1').fill('X-Run');
+    await window.getByLabel('Header value 1').fill('one');
+    await sendWith(`${capture.url}${path}`, 201, 'one');
+    await window.getByLabel('Header value 1').fill('two');
+    await sendWith(`${capture.url}${path}`, 202, 'two');
+
+    const tabs = result.getByRole('tablist', { name: 'Response' });
+    await tabs.getByRole('tab', { name: /^Request as sent/ }).click();
+    await expect(sent()).toContainText('X-Run');
+    await expect(sent()).toContainText('two');
+
+    await chips().filter({ hasText: '201' }).click();
+    await expect(result.getByTestId('response-status')).toContainText('201');
+    await tabs.getByRole('tab', { name: /^Request as sent/ }).click();
+    await expect(sent()).toContainText('one');
+    await expect(sent()).not.toContainText('two');
+  } finally {
+    await showRequestTab(window, 'Headers');
+    await button('Remove header 1').click();
+  }
+});
+
+// response-panel, code review 1: a response that arrived but could not be stored shows no Recorded chip. The store's
+// refusal is arranged by answering the send with the not-recorded result around the real response.
+test('a response that was received but not recorded shows no Recorded chip', async () => {
+  const { window } = testApp;
+  const result = window.getByTestId('result');
+  const stub = await stubOperation(
+    window,
+    channels.send,
+    async (_input, real) => {
+      const answer = (await real()) as { completion?: unknown };
+      return {
+        ok: false,
+        error: { kind: 'not-recorded', message: 'the store refused it' },
+        completion: answer.completion,
+      };
+    },
+  );
+  try {
+    await sendWith(`${capture.url}/not-recorded-${Date.now()}`, 203, 'kept');
+    await expect(result).toContainText('Response received but NOT recorded');
+    await expect(result.getByTestId('response-status')).toContainText('203');
+    await expect(result.getByTestId('response-recorded')).toHaveCount(0);
+    await expect(result).not.toContainText('Recorded ·');
+  } finally {
+    await stub.restore();
   }
 });

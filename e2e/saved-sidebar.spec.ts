@@ -31,8 +31,9 @@ test.afterAll(async () => {
 const button = (name: string) =>
   testApp.window.getByRole('button', { name, exact: true });
 const list = () => testApp.window.getByTestId('saved-requests');
+const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const rowNamed = (name: string) =>
-  list().getByRole('button', { name: new RegExp(`^${name} — `) });
+  list().getByRole('button', { name: new RegExp(`^${escaped(name)} — `) });
 
 async function saveRequest(name: string, path: string, folder: string) {
   const { window } = testApp;
@@ -69,6 +70,25 @@ test('with nothing saved, the sidebar says so; the filter narrows by name or add
   await filter.fill('/v1/');
   await expect(rowNamed('Health')).toHaveCount(1);
   await expect(rowNamed('Create order')).toHaveCount(0);
+  // The host is not shown in a row, so it does not match (code review 1, 4); nothing matching says so.
+  await filter.fill('127.0.0.1');
+  await expect(window.getByTestId('saved-no-match')).toBeVisible();
+  // While filtered, the folder still names all it holds, and so does its delete confirmation (code review 1, 1-2).
+  await filter.fill('health');
+  await expect(
+    list().getByRole('button', { name: 'Orders, 2 saved' }),
+  ).toBeVisible();
+  await list()
+    .getByRole('region', { name: 'Orders', exact: true })
+    .getByRole('button', { name: 'Delete folder' })
+    .click();
+  await expect(window.getByTestId('folder-confirm')).toContainText(
+    'Delete folder Orders and its 2 saved requests?',
+  );
+  await window
+    .getByTestId('folder-confirm')
+    .getByRole('button', { name: 'Cancel', exact: true })
+    .click();
   await filter.fill('');
 
   // The folder's head folds and unfolds its rows.

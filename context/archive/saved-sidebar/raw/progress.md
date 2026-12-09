@@ -70,3 +70,35 @@ $ LC_ALL=C grep -rln $'\xef\xbb\xbf' src e2e test-support
 PASS.
 
 **Drift:** none.
+
+## Code review fixes — pass 1 (2026-12-09)
+
+`/code-review main...saved-sidebar`: 8 findings.
+
+1. (important) With a filter typed, the delete confirmation counted the visible rows, not what the delete removes —
+   **fixed**: each section carries `total` (unfiltered); the confirmation uses it.
+2. (important) The head's count and name under-reported while filtered — **fixed**: both use `total`.
+3. No message when nothing matches — **fixed**: `saved-no-match`.
+4. The filter matched the hidden host and query — **fixed**: name and path only.
+5. A folded section stays folded after a save into it — **accept**: the head's count changes; folding is a view
+   choice the user made.
+6. Unanchored spec locators — **accept**: the names in those scenarios do not contain each other.
+7. Unescaped regex in `saved-sidebar.spec.ts` — **fixed**.
+8. (pre-existing) Row delete on one click — **accept**: unchanged behaviour; the row delete moved to a hover icon.
+
+```
+$ npx playwright test e2e/saved-sidebar.spec.ts e2e/saved-requests.spec.ts --repeat-each=2
+  42 passed (28.5s)
+red 1 — counts from the filtered rows (redone: the first attempt did not apply to the formatted lines):
+    Error: expect(locator).toBeVisible() failed  (no head named "Orders, 2 saved")
+    > 80 |   ).toBeVisible();
+red 2 — match the whole URL:
+    Error: expect(locator).toBeVisible() failed  (no "saved-no-match" for "127.0.0.1")
+    > 75 |   await expect(window.getByTestId('saved-no-match')).toBeVisible();
+$ npm run test:unit
+      Tests  566 passed (566)
+$ npm run test:e2e
+  181 passed (2.2m)
+```
+
+No review pass has run on these fixes (author's session instruction).

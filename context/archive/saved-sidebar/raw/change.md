@@ -1,11 +1,11 @@
 ---
 change_id: saved-sidebar
 title: Saved sidebar as screens 06 and 11 — filter, folder sections, in-place confirmation, empty state
-status: new
+status: closed
 ticket: null
 created: 2026-12-09
 updated: 2026-12-09
-closed: null
+closed: 2026-12-09
 produced-by: lz-change
 ---
 
@@ -34,3 +34,4 @@ merge directly to master until the roadmap is completed" (author, 2026-12-09). M
 - Author instruction for this session (2026-12-09): no questions; decisions follow the design, recorded as agent
   decisions.
 - Branch: `saved-sidebar`.
+- Outcome (2026-12-09): shipped — 2 phases, 1 code review pass, lz-review merge.

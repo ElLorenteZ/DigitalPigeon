@@ -60,23 +60,42 @@ export function SavedRequestList({
   const [folded, setFolded] = useState<Set<string>>(new Set());
   const [filter, setFilter] = useState('');
   const query = filter.trim().toLowerCase();
+  // The filter matches what a row shows: its name and its path (code review 1, 4).
   const matches = (s: SavedRequestListing) =>
     query === '' ||
     s.name.toLowerCase().includes(query) ||
-    s.url.toLowerCase().includes(query);
-  const groups: { key: string; name: string; items: SavedRequestListing[] }[] =
-    [
-      ...folders.map((f) => ({
+    pathOf(s.url).toLowerCase().includes(query);
+  // `total` is every saved request in the section, whatever the filter shows: the head's count and the delete
+  // confirmation name what the folder holds (code review 1, 1 and 2).
+  const groups: {
+    key: string;
+    name: string;
+    items: SavedRequestListing[];
+    total: number;
+  }[] = [
+    ...folders.map((f) => {
+      const all = savedRequests.filter((s) => s.folderId === f.id);
+      return {
         key: f.id,
         name: f.name,
-        items: savedRequests.filter((s) => s.folderId === f.id && matches(s)),
-      })),
-      {
+        items: all.filter(matches),
+        total: all.length,
+      };
+    }),
+    (() => {
+      const all = savedRequests.filter((s) => s.folderId === null);
+      return {
         key: '',
         name: 'No folder',
-        items: savedRequests.filter((s) => s.folderId === null && matches(s)),
-      },
-    ];
+        items: all.filter(matches),
+        total: all.length,
+      };
+    })(),
+  ];
+  const noMatch =
+    query !== '' &&
+    savedRequests.length > 0 &&
+    groups.every((g) => g.items.length === 0);
   const toggleFold = (key: string) =>
     setFolded((current) => {
       const next = new Set(current);
@@ -154,10 +173,15 @@ export function SavedRequestList({
           </p>
         </div>
       ) : null}
+      {noMatch ? (
+        <p className="saved-empty" data-testid="saved-no-match">
+          No saved requests match “{filter.trim()}”
+        </p>
+      ) : null}
       <div data-testid="saved-requests">
         {groups.map((g) => {
           // "No folder" is shown only when something is in it, or when there are no folders at all.
-          if (g.key === '' && g.items.length === 0 && folders.length > 0) {
+          if (g.key === '' && g.total === 0 && folders.length > 0) {
             return null;
           }
           if (g.key === '' && nothingSaved) return null;
@@ -220,7 +244,7 @@ export function SavedRequestList({
                     type="button"
                     className="folder-toggle"
                     aria-expanded={open}
-                    aria-label={`${g.name}, ${g.items.length} saved`}
+                    aria-label={`${g.name}, ${g.total} saved`}
                     onClick={() => toggleFold(g.key)}
                   >
                     {open ? (
@@ -231,7 +255,7 @@ export function SavedRequestList({
                     <FolderIcon size={14} aria-hidden="true" />
                     <span className="folder-name">{g.name}</span>
                     <span className="folder-count" aria-hidden="true">
-                      {g.items.length}
+                      {g.total}
                     </span>
                   </button>
                   {g.key === '' ? null : (
@@ -274,10 +298,10 @@ export function SavedRequestList({
                   data-testid="folder-confirm"
                 >
                   <p className="lead">
-                    {g.items.length === 0
+                    {g.total === 0
                       ? `Delete folder ${g.name}?`
-                      : `Delete folder ${g.name} and its ${g.items.length} saved request${
-                          g.items.length === 1 ? '' : 's'
+                      : `Delete folder ${g.name} and its ${g.total} saved request${
+                          g.total === 1 ? '' : 's'
                         }?`}
                   </p>
                   <p>Their calls stay in History. This cannot be undone.</p>

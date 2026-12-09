@@ -88,3 +88,8 @@ const STATUS_TEXT: Record<number, string> = {
   503: 'Service Unavailable',
   504: 'Gateway Timeout',
 };
+
+// A record id as the breadcrumb and the Recorded chip show it: 6 + 4 characters (request-header-bar kept this until
+// slice 5).
+export const shortId = (id: string) =>
+  id.length > 12 ? `${id.slice(0, 6)}…${id.slice(-4)}` : id;

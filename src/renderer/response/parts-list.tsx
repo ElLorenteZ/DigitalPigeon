@@ -48,9 +48,11 @@ function scanInline(bytes: Uint8Array, boundary: string): PartsOutcome {
 // One line per part, above the raw body. An inline body is scanned here; a stored one is listed by main,
 // which reads it a page at a time (describeBody).
 export function PartsList({
+  testId,
   body,
   headers,
 }: {
+  testId: string;
   body: StoredBody;
   headers: [string, string][];
 }) {
@@ -87,7 +89,7 @@ export function PartsList({
 
   const outcome = inline ?? stored;
   return (
-    <section data-testid="call-request-parts">
+    <section data-testid={testId}>
       <h4>Parts</h4>
       {outcome.state === 'loading' ? <p>Listing parts…</p> : null}
       {outcome.state === 'failed' ? (

@@ -1,4 +1,4 @@
-import type { CompletionDoc } from '../../core/call-schema';
+import type { CompletionDoc, SendDoc } from '../../core/call-schema';
 import type { SendResult } from '../../shared/ipc-contract';
 import type { ReadableCall } from '../call-text';
 import { CompletionView } from './completion-view';
@@ -31,6 +31,7 @@ export function ResultView({
           <CompletionView
             key={result.completion._id}
             completion={result.completion}
+            place="workspace"
           />
         ) : null}
       </section>
@@ -48,7 +49,14 @@ export function ResultView({
   return (
     <section data-testid="result">
       {shown ? (
-        <CompletionView key={shown._id} completion={shown} strip={strip} />
+        <CompletionView
+          key={shown._id}
+          completion={shown}
+          strip={strip}
+          place="workspace"
+          recordId={picked ? picked.sendId : result.send._id}
+          request={picked ? picked.request : result.send.request}
+        />
       ) : (
         <>
           {strip}
@@ -67,6 +75,8 @@ export type Picked = {
   resultId: string;
   sendId: string;
   completion: CompletionDoc | null;
+  /** The picked call's request, for the Request as sent tab; null until it loads. */
+  request: SendDoc['request'] | null;
   state: 'loading' | 'failed' | ReadableCall['state'];
   message?: string;
 };

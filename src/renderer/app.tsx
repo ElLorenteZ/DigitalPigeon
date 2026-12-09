@@ -10,14 +10,14 @@ import {
   isMultipart,
   outcomeClass,
   pathOf,
+  shortId,
   statusClass,
   statusLabel,
 } from './call-text';
-import { BodyText } from './response/body-text';
 import { CompletionView } from './response/completion-view';
-import { HeaderTable } from './response/header-table';
-import { PartsList, readWholeBody } from './response/parts-list';
+import { readWholeBody } from './response/parts-list';
 import { ResponseChip, ResponsesStrip } from './response/responses-strip';
+import { RequestAsSent } from './response/request-as-sent';
 import { type Picked, ResultView } from './response/result-view';
 import { RequestForm } from './request/request-form';
 import { errorText } from './text';
@@ -1138,7 +1138,13 @@ export function App() {
       setPickedFor(null);
       return;
     }
-    setPickedFor({ resultId, sendId, completion: null, state: 'loading' });
+    setPickedFor({
+      resultId,
+      sendId,
+      completion: null,
+      request: null,
+      state: 'loading',
+    });
     let next: Picked;
     try {
       const got = await pigeon.getCall(sendId);
@@ -1149,12 +1155,14 @@ export function App() {
               resultId,
               sendId,
               completion: call.completion ?? null,
+              request: call.send.request,
               state: call.state,
             }
           : {
               resultId,
               sendId,
               completion: null,
+              request: null,
               state: 'failed',
               message: !got.ok
                 ? got.message
@@ -1167,6 +1175,7 @@ export function App() {
         resultId,
         sendId,
         completion: null,
+        request: null,
         state: 'failed',
         message: errorText(error),
       };
@@ -2188,7 +2197,7 @@ function CallPanel({
   onEdit: () => void;
   onCopyCurl: () => void;
 }) {
-  const { method, url, headers, body } = call.send.request;
+  const { method, url, headers } = call.send.request;
   const response =
     call.completion && 'response' in call.completion
       ? call.completion.response
@@ -2319,21 +2328,7 @@ function CallPanel({
               sent {call.send.sentAt.toLocaleTimeString()}
             </span>
           </div>
-          <p className="label">Headers · {headers.length}</p>
-          <HeaderTable testId="call-request-headers" headers={headers} />
-          <p className="label">Body</p>
-          {body && isMultipart(headers) ? (
-            <PartsList body={body} headers={headers} />
-          ) : null}
-          {body ? (
-            <BodyText
-              testId="call-request-body"
-              body={body}
-              headers={headers}
-            />
-          ) : (
-            <p className="empty">No body was sent with this request</p>
-          )}
+          <RequestAsSent request={call.send.request} testId="call-request" />
         </div>
         <div className="call-column">
           {call.completion ? (
@@ -2348,6 +2343,7 @@ function CallPanel({
                 key={call.completion._id}
                 completion={call.completion}
                 heading={false}
+                place="record"
               />
             </>
           ) : (
@@ -2358,9 +2354,6 @@ function CallPanel({
     </section>
   );
 }
-
-const shortId = (id: string) =>
-  id.length > 12 ? `${id.slice(0, 6)}…${id.slice(-4)}` : id;
 
 function stateText(state: Opened['state']): string {
   if (state === 'in-flight') return 'In flight';

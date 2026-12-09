@@ -217,3 +217,94 @@ test('Split by auth keeps only the responses sent with the same auth, here and o
     await expect(window.getByTestId('db-status')).toContainText('up');
   }
 });
+
+// response-panel phase 2: the Recorded chip names the call on screen, as the call record's breadcrumb does; after a
+// pick, the picked call's id, not the last send's.
+test('the Recorded chip shows the id of the call on screen, also for a picked response', async () => {
+  const { window } = testApp;
+  const result = window.getByTestId('result');
+  const recorded = result.getByTestId('response-recorded');
+  const idIn = async (text: Promise<string | null>) =>
+    /#(\S+)/.exec((await text) ?? '')?.[1];
+
+  await sendWith(`${capture.url}/record-id?n=1`, 201, 'older');
+  await sendWith(`${capture.url}/record-id?n=2`, 200, 'newer');
+  await expect(recorded).toContainText('#');
+  const newer = await idIn(recorded.textContent());
+
+  await chips().nth(1).click();
+  await expect(result.getByTestId('response-status')).toContainText('201');
+  await expect(recorded).not.toContainText(`#${newer}`);
+  const older = await idIn(recorded.textContent());
+
+  // Waits for the call record to show the call asked for: it keeps the previous one while the next loads.
+  const breadcrumbOf = async (query: string, status: number) => {
+    await window
+      .getByTestId('history')
+      .getByRole('button', {
+        name: new RegExp(`^GET .*/record-id\\?${query} — ${status}`),
+      })
+      .click();
+    const panel = window.getByTestId('call-panel');
+    await expect(panel.getByTestId('call-request-line')).toContainText(
+      `/record-id?${query}`,
+    );
+    const id = await idIn(panel.locator('.breadcrumb code').textContent());
+    await showRequest(window);
+    return id;
+  };
+  expect(await breadcrumbOf('n=1', 201)).toBe(older);
+  expect(await breadcrumbOf('n=2', 200)).toBe(newer);
+});
+
+// response-panel phase 3 (T2.10): Request as sent shows the request of the response on screen. A picked response
+// shows its own; of two overlapping picks, the later one's request stays, even when the earlier answer arrives last.
+test('Request as sent shows the request of the response on screen, picked or not, and the later of two picks (T2.10)', async () => {
+  const { window } = testApp;
+  const result = window.getByTestId('result');
+  const requestTab = result.getByRole('tab', { name: 'Request as sent' });
+  const sentHeaders = result.getByTestId('response-request-headers');
+
+  await showRequestTab(window, 'Headers');
+  const headerName = window.getByLabel('Header name 1');
+  if (!(await headerName.isVisible())) await button('Add header').click();
+  await headerName.fill('X-Run');
+  const sendRun = async (run: number) => {
+    await window.getByLabel('Header value 1').fill(`run-${run}`);
+    await sendWith(`${capture.url}/as-sent`, 200 + run, `run ${run}`);
+  };
+  await sendRun(1);
+  await sendRun(2);
+
+  await requestTab.click();
+  await expect(sentHeaders).toContainText('X-Run');
+  await expect(sentHeaders).toContainText('run-2');
+  await chips().nth(1).click();
+  await expect(result.getByTestId('response-status')).toContainText('201');
+  await result.getByRole('tab', { name: 'Request as sent' }).click();
+  await expect(sentHeaders).toContainText('run-1');
+  await expect(sentHeaders).not.toContainText('run-2');
+
+  await sendRun(3);
+  const held = gate();
+  let picks = 0;
+  const stub = await stubOperation(
+    window,
+    channels.getCall,
+    async (_, real) => {
+      if (picks++ === 0) await held.wait();
+      return real();
+    },
+  );
+  await chips().nth(2).click();
+  await chips().nth(1).click();
+  await expect(result.getByTestId('response-status')).toContainText('202');
+  held.release();
+  await settle(window);
+  await stub.restore();
+
+  await result.getByRole('tab', { name: 'Request as sent' }).click();
+  await expect(sentHeaders).toContainText('run-2');
+  await expect(sentHeaders).not.toContainText('run-1');
+  await expect(chips().nth(1)).toHaveAttribute('aria-pressed', 'true');
+});

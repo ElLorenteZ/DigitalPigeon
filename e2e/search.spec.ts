@@ -210,13 +210,24 @@ test('a call sent with only a Cookie is labelled Cookie in the facet, the table 
   await showSidebarTab(window, 'History');
   await searchBox().fill('/me');
   await expect(resultRows()).toHaveCount(1);
-  const option = facet('Auth header', 'Cookie: session=abc123');
+  // search-results (screen 04): auth values are masked to the scheme and the credential's last characters.
+  const option = facet('Auth header', 'Cookie …c123');
   await expect(option).toBeVisible();
-  await expect(resultRows().first()).toContainText('Cookie: session=abc123');
+  await expect(resultRows().first()).toContainText('Cookie …c123');
+  // Sent reads as the day and the time (screen 04).
+  await expect(resultRows().first().locator('.sent-cell')).toContainText(
+    /^Today /,
+  );
 
   await option.check();
-  await expect(results()).toContainText('Cookie: session=abc123');
-  await expect(results()).not.toContainText('Authorization: session');
+  await expect(results()).toContainText('Cookie …c123');
+  await expect(results()).not.toContainText('Authorization');
+  await expect(window.getByTestId('search-results')).not.toContainText(
+    'session=abc123',
+  );
+  await expect(window.locator('.search-filters')).not.toContainText(
+    'session=abc123',
+  );
 });
 
 // saved-request-folders, phase 3 (ADR 0004): the Folder facet selects the calls sent from the saved requests in a

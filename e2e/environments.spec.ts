@@ -505,3 +505,32 @@ test('the environments dialog offers Save only for an edited row, names the unsa
     window.getByRole('dialog', { name: 'Environments' }),
   ).toHaveCount(0);
 });
+
+// environment-pill, code review 2: a failed choice is not shown in the dialog as a refused save, and Shift+Tab from
+// the freshly opened dialog stays inside it.
+test('the dialog shows only its own errors, and keeps keyboard focus inside', async () => {
+  const { window } = testApp;
+  const name = `cr2-${Date.now()}`;
+  await addEnvironment(name, `${a.url}/cr2`);
+  const stub = await stubOperation(
+    window,
+    channels.setActiveEnvironment,
+    () => {
+      throw new Error('choice not stored');
+    },
+  );
+  await chooseEnvironment(window, `${name} — ${a.url}/cr2`);
+  await expect(window.getByTestId('environments-error')).toContainText(
+    'choice not stored',
+  );
+  await settle(window);
+  await stub.restore();
+
+  await openEnvironments(window);
+  const dialog = window.getByRole('dialog', { name: 'Environments' });
+  await expect(dialog.getByTestId('environments-error')).toHaveCount(0);
+  await window.keyboard.press('Shift+Tab');
+  await expect(dialog.locator(':focus')).toHaveCount(1);
+  await closeEnvironments(window);
+  await chooseEnvironment(window, 'All environments');
+});

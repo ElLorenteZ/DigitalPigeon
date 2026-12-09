@@ -88,9 +88,18 @@ export function EnvironmentsDialog({
           if (!focusable || focusable.length === 0) return;
           const first = focusable[0];
           const last = focusable[focusable.length - 1];
-          if (event.shiftKey && document.activeElement === first) {
+          // Focus on the dialog itself (on open, or after a click on its empty space) counts as before the first
+          // control (code review 2, 1).
+          const onDialog = document.activeElement === dialog.current;
+          if (
+            event.shiftKey &&
+            (document.activeElement === first || onDialog)
+          ) {
             event.preventDefault();
             last?.focus();
+          } else if (!event.shiftKey && onDialog) {
+            event.preventDefault();
+            first?.focus();
           } else if (!event.shiftKey && document.activeElement === last) {
             event.preventDefault();
             first?.focus();

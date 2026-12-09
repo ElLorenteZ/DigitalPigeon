@@ -199,6 +199,11 @@ export function App() {
   const [environmentsError, setEnvironmentsError] = useState<string | null>(
     null,
   );
+  // Why the last save, add or delete in the environments dialog was refused. Kept apart from choice and list errors,
+  // so the dialog shows only its own (environment-pill, code review 2).
+  const [environmentsChangeError, setEnvironmentsChangeError] = useState<
+    string | null
+  >(null);
   const environment = environments.find((e) => e.id === environmentId);
   // The select's value now, for code that runs after an await (environment-aware-history).
   const currentEnvironment = useRef(environmentId);
@@ -347,7 +352,7 @@ export function App() {
         message: errorText(error),
       }),
     );
-    setEnvironmentsError(done.ok ? null : done.message);
+    setEnvironmentsChangeError(done.ok ? null : done.message);
     await refreshEnvironments(true);
     return done.ok;
   };
@@ -1253,6 +1258,7 @@ export function App() {
   const environmentPill = useRef<HTMLButtonElement>(null);
   const closeEnvironments = useCallback(() => {
     setEnvironmentsOpen(false);
+    setEnvironmentsChangeError(null);
     environmentPill.current?.focus();
   }, []);
 
@@ -1312,7 +1318,7 @@ export function App() {
           onDelete={(id) =>
             afterEnvironmentChange(pigeon.deleteEnvironment(id))
           }
-          error={environmentsError}
+          error={environmentsChangeError}
           onClose={closeEnvironments}
         />
       ) : null}

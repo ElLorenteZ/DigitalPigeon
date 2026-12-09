@@ -33,6 +33,8 @@ export function EnvironmentMenu({
   const selected = environments.find((e) => e.id === environmentId);
   const choices: (EnvironmentView | undefined)[] = [undefined, ...environments];
   const selectedIndex = selected ? environments.indexOf(selected) + 1 : 0;
+  // Kept inside the list when it shrinks while open (code review 2, 5).
+  const activeIndex = Math.min(active, choices.length - 1);
 
   useEffect(() => {
     if (!open) return;
@@ -70,7 +72,7 @@ export function EnvironmentMenu({
         className="environment-pill"
         aria-haspopup="listbox"
         aria-expanded={open}
-        aria-label={`Environment: ${selected ? selected.name : 'All environments'}`}
+        aria-label={`Environment: ${environmentLabel(selected)}`}
         data-environment-id={selected ? selected.id : ''}
         data-environment-label={environmentLabel(selected)}
         onClick={() => {
@@ -102,7 +104,7 @@ export function EnvironmentMenu({
             role="listbox"
             aria-label="Environments"
             tabIndex={-1}
-            aria-activedescendant={`environment-option-${active}`}
+            aria-activedescendant={`environment-option-${activeIndex}`}
             onKeyDown={(event) => {
               if (event.key === 'ArrowDown') {
                 event.preventDefault();
@@ -118,7 +120,7 @@ export function EnvironmentMenu({
                 setActive(choices.length - 1);
               } else if (event.key === 'Enter' || event.key === ' ') {
                 event.preventDefault();
-                choose(active);
+                choose(activeIndex);
               } else if (event.key === 'Escape') {
                 event.preventDefault();
                 close();
@@ -127,7 +129,9 @@ export function EnvironmentMenu({
                 event.preventDefault();
                 manage.current?.focus();
               } else if (event.key === 'Tab') {
-                setOpen(false);
+                // Focus goes to the pill before the list unmounts, so it is not left on the page body (code review 2, 3).
+                event.preventDefault();
+                close();
               }
             }}
           >
@@ -141,7 +145,7 @@ export function EnvironmentMenu({
                   aria-selected={isSelected}
                   aria-label={environmentLabel(choice)}
                   data-environment-id={choice ? choice.id : ''}
-                  className={`environment-option${index === active ? ' active' : ''}${index === 0 ? ' all' : ''}`}
+                  className={`environment-option${index === activeIndex ? ' active' : ''}${index === 0 ? ' all' : ''}`}
                   onMouseEnter={() => setActive(index)}
                   onClick={() => choose(index)}
                 >
@@ -182,7 +186,8 @@ export function EnvironmentMenu({
                 event.preventDefault();
                 list.current?.focus();
               } else if (event.key === 'Tab') {
-                setOpen(false);
+                event.preventDefault();
+                close();
               }
             }}
             onClick={() => {

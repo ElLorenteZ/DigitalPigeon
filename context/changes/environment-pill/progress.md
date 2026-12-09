@@ -176,3 +176,44 @@ $ npm run test:e2e
 
 Items 3 and 7 have no scenario: 3 needs the list to shrink while open (a refresh landing mid-choice), 7 is a
 one-line guard checked by reading.
+
+## Code review fixes — pass 2 (2026-12-09)
+
+`/code-review main...environment-pill` after pass 1's fixes: 6 findings.
+
+1. (important) Shift+Tab from the freshly opened dialog leaves it — **fixed**: focus on the dialog element counts as
+   before the first control.
+2. (important) The dialog shows choice and list errors as a refused save, and a choice clears a save error — **fixed**:
+   `environmentsChangeError` holds only the dialog's save / add / delete outcome, cleared on close; the title-bar
+   alert keeps choice and list errors.
+3. Tab out of the menu leaves focus on the page body — **fixed**: Tab from Manage and Shift+Tab from the list
+   focus the pill, then close.
+4. Escape drops unsaved edits — **accept** (as pass 1, item 4).
+5. `aria-activedescendant` past the end of a shrunk list — **fixed**: `activeIndex` clamps it.
+6. Pill names only the environment, and names may repeat — **fixed**: "Environment: <name> — <base>".
+
+New scenario "the dialog shows only its own errors, and keeps keyboard focus inside" (`environments.spec.ts`).
+
+```
+$ npx playwright test e2e/environments.spec.ts --repeat-each=3
+  30 passed (20.3s)
+red 1 — dialog given the shared error:
+    Expected: 0
+    Received: 1
+    > 531 |   await expect(dialog.getByTestId('environments-error')).toHaveCount(0);
+red 2 — trap ignores focus on the dialog element:
+    Expected: 1
+    Received: 0
+    > 533 |   await expect(dialog.locator(':focus')).toHaveCount(1);
+$ npm run test:unit
+      Tests  566 passed (566)
+$ npm run test:e2e
+  1 failed, 178 passed (2.3m) — panel-actions.spec.ts:79 "Replay brings Cancel into view…" (5.0s timeout)
+$ npx playwright test e2e/panel-actions.spec.ts --repeat-each=3
+  9 passed (14.4s)
+$ npx playwright test   (full, again)
+  179 passed (2.2m)
+```
+
+The one failure did not repeat; it passed in every earlier full run of this change. No review pass has run on pass
+2's fixes (author's session instruction; recorded in `review.md`).

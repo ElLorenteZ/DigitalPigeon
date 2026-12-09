@@ -310,8 +310,10 @@ export async function showSidebarTab(
 export const breadcrumb = (page: Page): Locator =>
   page.getByRole('navigation', { name: 'Breadcrumb' });
 
-/** Leaves an opened call for the request form, through the breadcrumb's "History" crumb. */
+/** Leaves an opened call for the request form, through the breadcrumb's "History" crumb. The environments dialog is
+ * closed first: it is modal, and covers the call view and the form (environment-pill). */
 export async function showRequest(page: Page): Promise<void> {
+  await closeEnvironments(page);
   const back = breadcrumb(page).getByRole('button', {
     name: 'History',
     exact: true,
@@ -319,14 +321,75 @@ export async function showRequest(page: Page): Promise<void> {
   if (await back.isVisible()) await back.click();
 }
 
+// The title bar's environment pill and its menu (environment-pill, screens 01 and 09). The menu is a listbox whose
+// options are named as the select's were ("All environments", "<name> — <base>").
+export const environmentPill = (page: Page): Locator =>
+  page.getByRole('button', { name: /^Environment: / });
+const environmentList = (page: Page): Locator =>
+  page.getByRole('listbox', { name: 'Environments' });
+const environmentsEditor = (page: Page): Locator =>
+  page.getByTestId('environments');
+
+/** Opens the environments editor through the menu's "Manage environments…". */
 export async function openEnvironments(page: Page): Promise<void> {
-  const toggle = page.getByRole('button', {
-    name: 'Environments',
-    exact: true,
+  if (await environmentsEditor(page).isVisible()) return;
+  await environmentPill(page).click();
+  await page
+    .getByRole('button', { name: 'Manage environments…', exact: true })
+    .click();
+  await expect(environmentsEditor(page)).toBeVisible();
+}
+
+/** Closes the environments editor if it is open. */
+export async function closeEnvironments(page: Page): Promise<void> {
+  const close = page
+    .getByRole('dialog', { name: 'Environments' })
+    .getByRole('button', { name: 'Close', exact: true });
+  if (await close.isVisible()) await close.click();
+}
+
+/** Picks a choice from the environment menu by its name. */
+export async function chooseEnvironment(
+  page: Page,
+  label: string,
+): Promise<void> {
+  await closeEnvironments(page);
+  await environmentPill(page).click();
+  await environmentList(page)
+    .getByRole('option', { name: label, exact: true })
+    .click();
+  await expect(environmentList(page)).toHaveCount(0);
+}
+
+/** The selected environment's id, '' for All environments. */
+export const environmentId = async (page: Page): Promise<string> =>
+  (await environmentPill(page).getAttribute('data-environment-id')) ?? '';
+
+/** Opens the menu, runs `check` on its options, and closes it. */
+export async function expectEnvironmentChoices(
+  page: Page,
+  check: (options: Locator) => Promise<void>,
+): Promise<void> {
+  await closeEnvironments(page);
+  await environmentPill(page).click();
+  await check(environmentList(page).getByRole('option'));
+  await page.keyboard.press('Escape');
+  await expect(environmentList(page)).toHaveCount(0);
+}
+
+/** The id of the environment listed under `label`. */
+export async function environmentIdOf(
+  page: Page,
+  label: string,
+): Promise<string> {
+  let id = '';
+  await expectEnvironmentChoices(page, async (options) => {
+    id =
+      (await options
+        .and(page.getByRole('option', { name: label, exact: true }))
+        .getAttribute('data-environment-id')) ?? '';
   });
-  if ((await toggle.getAttribute('aria-expanded')) !== 'true') {
-    await toggle.click();
-  }
+  return id;
 }
 
 const BODY_TYPE_LABELS: Record<string, string> = {

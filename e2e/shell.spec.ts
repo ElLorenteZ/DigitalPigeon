@@ -21,6 +21,8 @@ import {
   stubOperation,
   expectFormBody,
   fillBody,
+  chooseEnvironment,
+  closeEnvironments,
 } from './support';
 
 let testApp: TestApp;
@@ -62,7 +64,7 @@ test('the title bar shows the logo, the name and the environment select', async 
     titleBar.getByRole('heading', { name: 'DigitalPigeon' }),
   ).toBeVisible();
   await expect(
-    titleBar.getByLabel('Environment', { exact: true }),
+    titleBar.getByRole('button', { name: /^Environment: / }),
   ).toBeVisible();
 });
 
@@ -178,7 +180,7 @@ test('a failed environment choice is shown while the environments editor is clos
   await window.getByLabel('New environment name').fill('shell-env');
   await window.getByLabel('New environment base address').fill(capture.url);
   await button('Add environment').click();
-  await button('Environments').click();
+  await closeEnvironments(window);
   await expect(window.getByLabel('New environment name')).toBeHidden();
 
   const stub = await stubOperation(
@@ -188,9 +190,7 @@ test('a failed environment choice is shown while the environments editor is clos
       throw new Error('not stored');
     },
   );
-  await window
-    .getByLabel('Environment', { exact: true })
-    .selectOption({ label: `shell-env — ${capture.url}/` });
+  await chooseEnvironment(window, `shell-env — ${capture.url}/`);
   await expect(window.getByTestId('environments-error')).toBeVisible();
   await expect(window.getByTestId('environments-error')).toContainText(
     'not stored',

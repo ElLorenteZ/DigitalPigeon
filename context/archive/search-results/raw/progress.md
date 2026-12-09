@@ -84,3 +84,33 @@ $ LC_ALL=C grep -rln $'\xef\xbb\xbf' src e2e test-support
 Differences from screen 04: no auth sub-label (D1); the facet chips sit under the title row as before.
 
 PASS. **Drift:** none.
+
+## Code review fixes — pass 1 (2026-12-09)
+
+`/code-review main...search-results`: 7 findings.
+
+1–2. (important) The sidebar's "N calls" summed the method facet, which the server counts with the method filter
+   left off, and ignored calls held for undo — **fixed**: the count is removed; the results header holds the one
+   matching count.
+3. (important) Numbered auth names in the facet but not in chips, summary or table — **fixed**: `authNamesOf` builds
+   the names once from the facet; chips, summary and table use it.
+4. Cookie label falls back to Authorization while facets load — **accept**: transient, resolved when results land.
+5. "Today" goes stale past midnight — **accept**: the table re-renders on any search or refresh.
+6. Hidden row buttons stay clickable — **accept**: `pointer-events: none` stopped clicks on the buttons in the specs
+   that click them (4 failures), and the buttons show on hover and focus; tried and reverted.
+7. (pre-existing) Auth facet keyed by value only — **accept**: `src/core`, outside this change.
+
+New scenario "two auth values that mask alike are told apart in the facet, the chips and the summary".
+
+```
+$ npx playwright test e2e/search.spec.ts -g "mask alike" --repeat-each=3
+  3 passed (6.2s)
+red — chips via `maskedAuth` (count 1):
+    Expected: 1
+    Received: 2
+    > 417 |   ).toHaveCount(1);
+$ npm run test:unit      Tests  566 passed (566)
+$ npm run test:e2e       182 passed (2.2m)
+```
+
+No review pass has run on these fixes (author's session instruction).

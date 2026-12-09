@@ -1,11 +1,11 @@
 ---
 change_id: search-results
 title: Search results and facets as screen 04 — masked auth labels, relative Sent, hover actions
-status: new
+status: closed
 ticket: null
 created: 2026-12-09
 updated: 2026-12-09
-closed: null
+closed: 2026-12-09
 produced-by: lz-change
 ---
 
@@ -32,3 +32,4 @@ design's auth sub-label ("staging · service token"), which has no stored source
   first." Not done: the app's table lays its columns out itself, so the overlap in the drawing does not carry over;
   the design file is left as it is (agent decision).
 - Branch: `search-results`.
+- Outcome (2026-12-09): shipped — 3 phases, 1 code review pass, lz-review merge.

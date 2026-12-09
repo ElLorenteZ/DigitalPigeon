@@ -105,6 +105,23 @@ const maskedAuth = (value: string, header?: string) =>
     value,
   });
 
+// Each auth value's masked name; two that mask alike are numbered in facet order, so the facet's options, the chips,
+// the summary and the table all tell them apart the same way (code review 1, 3).
+export function authNamesOf(
+  options: readonly { value: string; detail?: string | undefined }[] = [],
+): Map<string, string> {
+  const names = new Map<string, string>();
+  const seen = new Map<string, number>();
+  for (const o of options) {
+    if (o.value === '') continue;
+    const base = maskedAuth(o.value, o.detail);
+    const n = (seen.get(base) ?? 0) + 1;
+    seen.set(base, n);
+    names.set(o.value, n === 1 ? base : `${base} (${n})`);
+  }
+  return names;
+}
+
 // "Today 14:32:07", "Yesterday 17:21:15", or the date, as screen 04's Sent column.
 const sentText = (date: Date) =>
   `${dayLabel(date, startOfDay(new Date()))} ${date.toLocaleTimeString()}`;
@@ -128,18 +145,7 @@ export function SearchFilters({
   onShowResults: () => void;
   onClear: () => void;
 }) {
-  // Every matching call has one method, so the method facet's counts add up to the matches.
-  const matched = (facets?.method ?? []).reduce((sum, o) => sum + o.count, 0);
-  // Two auth values that mask alike are numbered, so the facet's options stay apart (as History's group names).
-  const authNames = new Map<string, string>();
-  const seenAuth = new Map<string, number>();
-  for (const o of facets?.auth ?? []) {
-    if (o.value === '') continue;
-    const base = maskedAuth(o.value, o.detail);
-    const n = (seenAuth.get(base) ?? 0) + 1;
-    seenAuth.set(base, n);
-    authNames.set(o.value, n === 1 ? base : `${base} (${n})`);
-  }
+  const authNames = authNamesOf(facets?.auth);
   const toggle = (key: FacetKey, value: string, on: boolean) =>
     onChange({
       ...filters,
@@ -188,7 +194,7 @@ export function SearchFilters({
     ...filters.auths.map((v) => ({
       key: 'auths' as const,
       value: v,
-      text: `Auth ${v === '' ? 'none' : maskedAuth(v, facets?.auth.find((o) => o.value === v)?.detail)}`,
+      text: `Auth ${v === '' ? 'none' : (authNames.get(v) ?? maskedAuth(v))}`,
     })),
     ...filters.savedRequestIds.map((v) => ({
       key: 'savedRequestIds' as const,
@@ -208,13 +214,9 @@ export function SearchFilters({
   ];
   return (
     <section className="search-filters">
+      {/* No count here: the results header holds the one matching count (code review 1, 1-2). */}
       <div className="title-row">
         <h2>Search history</h2>
-        {facets ? (
-          <span className="count" data-testid="search-count">
-            {matched} {matched === 1 ? 'call' : 'calls'}
-          </span>
-        ) : null}
       </div>
       <div className="filter-chips">
         {chips.map((c) => (
@@ -314,6 +316,7 @@ export function SearchResults({
   onDelete: (calls: ReadableCall[]) => void;
   onClear: () => void;
 }) {
+  const authNames = authNamesOf(result?.ok ? result.facets.auth : undefined);
   const calls = (result?.ok ? result.calls : []).filter(
     (c): c is ReadableCall =>
       c.state !== 'unreadable' && !hidden.has(c.send._id),
@@ -337,10 +340,7 @@ export function SearchResults({
     filters.auths
       .map((v) => {
         if (v === '') return 'no auth header';
-        const header = result?.ok
-          ? result.facets.auth.find((o) => o.value === v)?.detail
-          : undefined;
-        return maskedAuth(v, header);
+        return authNames.get(v) ?? maskedAuth(v);
       })
       .join(' or '),
     filters.savedRequestIds.length
@@ -470,7 +470,9 @@ export function SearchResults({
                     </td>
                     <td>{call.send.environment?.name ?? '—'}</td>
                     <td className="mono">
-                      {auth && auth.value !== '' ? authKey(auth) : '—'}
+                      {auth && auth.value !== ''
+                        ? (authNames.get(auth.value) ?? authKey(auth))
+                        : '—'}
                     </td>
                     <td className={`mono ${outcomeClass(call)}`}>
                       {codeText(call)}

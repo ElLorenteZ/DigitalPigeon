@@ -1,8 +1,28 @@
 // Renderer: request form, response view, history list, database status.
 // Request and response bodies are untrusted input: rendered as text only, never as HTML (AGENTS.md).
-import { monaco, setModel, useBodyEditor } from './monaco';
 import { RequestForm } from './request/request-form';
-import { errorText, sizeText } from './text';
+import { errorText } from './text';
+import {
+  type ReadableCall,
+  abbreviate,
+  sentTo,
+  authLabel,
+  codeText,
+  durationText,
+  outcomeClass,
+  shortId,
+  statusClass,
+  statusLabel,
+} from './response/call-text';
+import { CompletionView } from './response/completion-view';
+import { isMultipart } from './response/parts-list';
+import {
+  type Outside,
+  ResponseChip,
+  ResponsesStrip,
+} from './response/responses-strip';
+import { RequestAsSent } from './response/request-as-sent';
+import { type Picked, ResultView } from './response/result-view';
 import { SaveBar } from './request/save-bar';
 import {
   DetectedNotice,
@@ -17,13 +37,10 @@ import {
   changedParts,
   type FormOrigin,
   type ResultFrom,
-  type Row,
   requestOf,
   statusOf,
 } from './request/form-state';
 import {
-  Component,
-  type ErrorInfo,
   type KeyboardEvent,
   type ReactNode,
   type Ref,
@@ -35,25 +52,10 @@ import {
   useRef,
   useState,
 } from 'react';
-import type {
-  CompletionDoc,
-  StoredBody,
-  StoredFile,
-} from '../core/call-schema';
-import {
-  type BodyFormatter,
-  type BodyKind,
-  bodyKind,
-  createFormatter,
-} from '../core/body-format';
+import type { StoredFile } from '../core/call-schema';
 import { toCurl } from '../core/curl';
 import { pigeon } from './api';
 import { formFromCall } from '../core/form-from-call';
-import {
-  type PartSummary,
-  createPartScanner,
-  multipartBoundary,
-} from '../core/multipart';
 import { type Auth, authOf } from '../core/headers';
 import { requestKeyOf } from '../core/request-key';
 import { byStatus } from '../core/status';
@@ -124,8 +126,6 @@ const STATUS_POLL_MS = 2000;
 // The Undo window after a delete, as in the design (author 2026-11-11).
 const UNDO_WINDOW_MS = 8000;
 const HISTORY_POLL_MS = 500;
-// ignoreBOM keeps a byte order mark on screen: dropping one would hide bytes the record holds.
-const textDecoder = () => new TextDecoder('utf-8', { ignoreBOM: true });
 
 /**
  * A status selection as one comparable text. Not `join`: `['']` (No response only) would join to `''`, the same as no
@@ -891,9 +891,17 @@ export function App() {
     historyMark,
   );
   // The call on screen when it is not recorded under the selected environment: the strip leaves it out and says so.
-  const resultOutside =
+  const resultOutside: Outside | undefined =
     result?.ok && environment && result.send.environment?.id !== environment.id
-      ? environment.name
+      ? {
+          environment: environment.name,
+          host: sentTo(result.send.request.url),
+          method: result.send.request.method,
+          path: requestKeyOf(
+            result.send.request.method as Method,
+            result.send.request.url,
+          ).path,
+        }
       : undefined;
   const responses = responsesList.calls.filter(notHeld);
   // Again when the responses strip first appears: it loads after the result and pushes the body down (slice 7).
@@ -1154,6 +1162,7 @@ export function App() {
               sendId,
               completion: call.completion ?? null,
               state: call.state,
+              send: call.send,
             }
           : {
               resultId,
@@ -2161,12 +2170,6 @@ function CurlView({
 }
 
 // Everything here is rendered as text: request and response content is untrusted (AGENTS.md).
-const boundaryOf = (headers: readonly (readonly [string, string])[]) =>
-  multipartBoundary(
-    headers.find(([name]) => name.toLowerCase() === 'content-type')?.[1] ?? '',
-  );
-const isMultipart = (headers: readonly (readonly [string, string])[]) =>
-  boundaryOf(headers) !== undefined;
 
 // A stored body, whole, for Edit. Page by page through readBody; a short or failed read is an error.
 async function readWholeBody(body: StoredFile): Promise<Uint8Array> {
@@ -2186,86 +2189,6 @@ async function readWholeBody(body: StoredFile): Promise<Uint8Array> {
     offset += got.bytes.length;
   }
   return whole;
-}
-
-type PartsOutcome =
-  | { state: 'loading' }
-  | { state: 'listed'; parts: PartSummary[] }
-  | { state: 'failed'; message: string };
-
-function scanInline(bytes: Uint8Array, boundary: string): PartsOutcome {
-  try {
-    const scanner = createPartScanner(boundary);
-    return {
-      state: 'listed',
-      parts: [...scanner.push(bytes), ...scanner.end()],
-    };
-  } catch (error) {
-    return { state: 'failed', message: errorText(error) };
-  }
-}
-
-// One line per part, above the raw body. An inline body is scanned here; a stored one is listed by main,
-// which reads it a page at a time (describeBody).
-function PartsList({
-  body,
-  headers,
-}: {
-  body: StoredBody;
-  headers: [string, string][];
-}) {
-  const boundary = boundaryOf(headers) ?? '';
-  const fileId = 'fileId' in body ? body.fileId : null;
-  const inline = useMemo(
-    () => ('fileId' in body ? null : scanInline(body, boundary)),
-    [body, boundary],
-  );
-  const [stored, setStored] = useState<PartsOutcome>({ state: 'loading' });
-  useEffect(() => {
-    if (fileId === null) return;
-    let current = true;
-    setStored({ state: 'loading' });
-    pigeon
-      .describeBody({ fileId, boundary })
-      .then(
-        (got): PartsOutcome =>
-          got.ok
-            ? { state: 'listed', parts: got.parts }
-            : { state: 'failed', message: got.message },
-        (error: unknown): PartsOutcome => ({
-          state: 'failed',
-          message: errorText(error),
-        }),
-      )
-      .then((outcome) => {
-        if (current) setStored(outcome);
-      });
-    return () => {
-      current = false;
-    };
-  }, [fileId, boundary]);
-
-  const outcome = inline ?? stored;
-  return (
-    <section data-testid="call-request-parts">
-      <h4>Parts</h4>
-      {outcome.state === 'loading' ? <p>Listing parts…</p> : null}
-      {outcome.state === 'failed' ? (
-        <p className="error">Could not list the parts: {outcome.message}</p>
-      ) : null}
-      {outcome.state === 'listed' ? (
-        <ol>
-          {outcome.parts.map((part, index) => (
-            <li key={index}>
-              {part.filename === undefined
-                ? `${part.name} · text · ${sizeText(part.length)}`
-                : `${part.name} · ${part.filename} · ${part.contentType ?? 'no type'} · ${sizeText(part.length)}`}
-            </li>
-          ))}
-        </ol>
-      ) : null}
-    </section>
-  );
 }
 
 function CallPanel({
@@ -2300,7 +2223,7 @@ function CallPanel({
   onEdit: () => void;
   onCopyCurl: () => void;
 }) {
-  const { method, url, headers, body } = call.send.request;
+  const { method, url, headers } = call.send.request;
   const response =
     call.completion && 'response' in call.completion
       ? call.completion.response
@@ -2431,21 +2354,10 @@ function CallPanel({
               sent {call.send.sentAt.toLocaleTimeString()}
             </span>
           </div>
-          <p className="label">Headers · {headers.length}</p>
-          <HeaderTable testId="call-request-headers" headers={headers} />
-          <p className="label">Body</p>
-          {body && isMultipart(headers) ? (
-            <PartsList body={body} headers={headers} />
-          ) : null}
-          {body ? (
-            <BodyText
-              testId="call-request-body"
-              body={body}
-              headers={headers}
-            />
-          ) : (
-            <p className="empty">No body was sent with this request</p>
-          )}
+          <RequestAsSent
+            request={call.send.request}
+            testIdPrefix="call-request"
+          />
         </div>
         <div className="call-column">
           {call.completion ? (
@@ -2471,94 +2383,10 @@ function CallPanel({
   );
 }
 
-const shortId = (id: string) =>
-  id.length > 12 ? `${id.slice(0, 6)}…${id.slice(-4)}` : id;
-
-// A long header value shown as its start and end, as the design's Authorization chip does.
-const abbreviate = (value: string) =>
-  value.length > 24 ? `${value.slice(0, 12)}…${value.slice(-4)}` : value;
-
 function stateText(state: Opened['state']): string {
   if (state === 'in-flight') return 'In flight';
   if (state === 'interrupted') return 'Interrupted: no response was recorded';
   return 'Completed';
-}
-
-function ResultView({
-  result,
-  picked,
-  deleted,
-  strip,
-}: {
-  result: SendResult | null;
-  /** The response on screen is held for deletion (code review of delete-with-undo, 2). */
-  deleted: boolean;
-  /** A response picked from the strip, while it loads and after. */
-  picked: Picked | null;
-  strip: ReactNode;
-}) {
-  if (!result) return null;
-  if (!result.ok) {
-    return (
-      <section data-testid="result" className="error">
-        <p>
-          {result.error.kind === 'not-recorded'
-            ? 'Response received but NOT recorded'
-            : 'Not sent'}
-          : {result.error.message}
-        </p>
-        {result.completion ? (
-          <CompletionView
-            key={result.completion._id}
-            completion={result.completion}
-          />
-        ) : null}
-      </section>
-    );
-  }
-  const shown = picked ? picked.completion : result.completion;
-  if (deleted && !picked) {
-    return (
-      <section data-testid="result">
-        {strip}
-        <p className="empty">This response was deleted. Undo keeps it.</p>
-      </section>
-    );
-  }
-  return (
-    <section data-testid="result">
-      {shown ? (
-        <CompletionView key={shown._id} completion={shown} strip={strip} />
-      ) : (
-        <>
-          {strip}
-          {picked ? (
-            <p className="empty" data-testid="picked-state">
-              {pickedText(picked)}
-            </p>
-          ) : null}
-        </>
-      )}
-    </section>
-  );
-}
-
-type Picked = {
-  resultId: string;
-  sendId: string;
-  completion: CompletionDoc | null;
-  state: 'loading' | 'failed' | ReadableCall['state'];
-  message?: string;
-};
-
-// What the response area says for a picked call with no completion to show (code review of responses-strip, 3).
-function pickedText(picked: Picked): string {
-  if (picked.state === 'loading') return 'Loading the response…';
-  if (picked.state === 'in-flight') return 'In flight: no response yet';
-  if (picked.state === 'failed') {
-    return `The response could not be loaded: ${picked.message ?? ''}`;
-  }
-  return 'No response was recorded for this call';
 }
 
 // The responses to one request, tagged with it: a list for another request, or for an earlier failure, is never
@@ -2740,609 +2568,6 @@ function usePreference<T extends string>(
     [key],
   );
   return [value, set];
-}
-
-// How a split by auth is named: the header and the start and end of its value, or "no auth".
-const authLabel = (auth: Auth | null) =>
-  auth ? `${auth.header}: ${abbreviate(auth.value)}` : 'no auth';
-
-// "Responses to this request" (screen 01): one chip per response, newest first, the one shown pressed. "Split by auth"
-// keeps the responses sent with this call's auth (history-grouping).
-function ResponsesStrip({
-  calls,
-  selectedId,
-  onPick,
-  onDelete,
-  splitByAuth,
-  auth,
-  outside,
-  onSplitByAuth,
-}: {
-  calls: CallView[];
-  selectedId: string;
-  onPick: (sendId: string) => void;
-  onDelete: (call: ReadableCall) => void;
-  splitByAuth: boolean;
-  auth: Auth | null;
-  /** The selected environment's name when the call on screen is not recorded under it (environment-aware-history). */
-  outside?: string | undefined;
-  onSplitByAuth: (on: boolean) => void;
-}) {
-  const readable = calls.filter(
-    (c): c is ReadableCall => c.state !== 'unreadable',
-  );
-  return (
-    <div data-testid="responses-strip" className="responses-strip">
-      <span className="strip-label">
-        <strong>Responses to this request</strong>
-        <span>
-          {readable.length} kept
-          {splitByAuth ? ` · ${authLabel(auth)}` : ''}
-          {outside === undefined
-            ? ''
-            : ` · ${outside} — this call is not in ${outside}`}
-        </span>
-      </span>
-      <button
-        type="button"
-        className="strip-toggle"
-        aria-pressed={splitByAuth}
-        onClick={() => onSplitByAuth(!splitByAuth)}
-      >
-        Split by auth
-      </button>
-      {readable.map((call) => (
-        <span key={call.send._id} className="chip-group">
-          <ResponseChip
-            call={call}
-            pressed={call.send._id === selectedId}
-            onClick={() => onPick(call.send._id)}
-          />
-          <button
-            type="button"
-            className="chip-delete"
-            aria-label={`Delete response ${codeText(call)} ${call.send.sentAt.toLocaleTimeString()}`}
-            disabled={call.state === 'in-flight'}
-            onClick={() => onDelete(call)}
-          >
-            ×
-          </button>
-        </span>
-      ))}
-    </div>
-  );
-}
-
-function ResponseChip({
-  call,
-  pressed,
-  onClick,
-}: {
-  call: ReadableCall;
-  pressed?: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      className="response-chip"
-      aria-pressed={pressed}
-      onClick={onClick}
-    >
-      <span className={`dot ${outcomeClass(call)}`} aria-hidden="true" />
-      <span className={`code ${outcomeClass(call)}`}>{codeText(call)}</span>
-      <span className="time">{call.send.sentAt.toLocaleTimeString()}</span>
-      <span className="duration">{durationText(call)}</span>
-    </button>
-  );
-}
-
-// The response as screen 01 shows it: a header row with the status pill, duration, size and when it was recorded, then
-// Body and Headers tabs. Panels stay mounted, so the body editor keeps its place across a switch.
-function CompletionView({
-  completion,
-  heading = true,
-  strip = null,
-}: {
-  completion: CompletionDoc;
-  /** The responses strip, under the header (slice 7). */
-  strip?: ReactNode;
-  /** The call record names the column itself, so it leaves this heading out. */
-  heading?: boolean;
-}) {
-  const [tab, setTab] = useState<'body' | 'headers'>('body');
-  const duration = `${Math.round(completion.durationMs)} ms`;
-  if ('error' in completion) {
-    return (
-      <div className="response">
-        <div className="response-header">
-          {heading ? <h2>Response</h2> : null}
-          <span className="status-pill err">{completion.error.code}</span>
-        </div>
-        {strip}
-        <p data-testid="response-error">
-          {completion.error.code}: {completion.error.message} ({duration})
-        </p>
-      </div>
-    );
-  }
-  const { status, headers, body } = completion.response;
-  return (
-    <div className="response">
-      <div className="response-header">
-        {heading ? <h2>Response</h2> : null}
-        <span
-          data-testid="response-status"
-          className={`status-pill ${statusClass(status)}`}
-        >
-          {statusLabel(status)}
-          <span className="sr-only"> · {duration}</span>
-        </span>
-        <span className="meta">{duration}</span>
-        <span className="meta">{sizeText(body.length)}</span>
-        <span className="spacer" />
-        <span className="recorded-chip">
-          Recorded · {completion.completedAt.toLocaleString()}
-        </span>
-      </div>
-      {strip}
-      <div role="tablist" aria-label="Response" className="tabs">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === 'body'}
-          onClick={() => setTab('body')}
-        >
-          Body
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === 'headers'}
-          onClick={() => setTab('headers')}
-        >
-          Headers <span className="count">{headers.length}</span>
-        </button>
-      </div>
-      <div
-        role="tabpanel"
-        aria-label="Response headers"
-        hidden={tab !== 'headers'}
-      >
-        <HeaderTable testId="response-headers" headers={headers} />
-      </div>
-      <div role="tabpanel" aria-label="Response body" hidden={tab !== 'body'}>
-        <BodyText testId="response-body" body={body} headers={headers} />
-      </div>
-    </div>
-  );
-}
-
-const statusClass = (status: number) =>
-  status >= 500
-    ? 'err'
-    : status >= 400
-      ? 'warn'
-      : status >= 300
-        ? 'info'
-        : 'ok';
-
-const statusLabel = (status: number) =>
-  STATUS_TEXT[status] ? `${status} ${STATUS_TEXT[status]}` : String(status);
-
-const STATUS_TEXT: Record<number, string> = {
-  200: 'OK',
-  201: 'Created',
-  202: 'Accepted',
-  204: 'No Content',
-  301: 'Moved Permanently',
-  302: 'Found',
-  304: 'Not Modified',
-  400: 'Bad Request',
-  401: 'Unauthorized',
-  403: 'Forbidden',
-  404: 'Not Found',
-  409: 'Conflict',
-  422: 'Unprocessable Content',
-  429: 'Too Many Requests',
-  500: 'Internal Server Error',
-  502: 'Bad Gateway',
-  503: 'Service Unavailable',
-  504: 'Gateway Timeout',
-};
-
-// Headers as the design's key/value table: names in the accent colour, values beside them, in mono.
-function HeaderTable({
-  testId,
-  headers,
-}: {
-  testId: string;
-  headers: [string, string][];
-}) {
-  return (
-    <dl data-testid={testId} className="header-table">
-      {headers.map(([name, value], index) => (
-        <div key={index}>
-          <dt>
-            {name}
-            <span className="sr-only">: </span>
-          </dt>
-          <dd>{value}</dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-
-// A body in its document is shown whole; one in a file is shown a page at a time.
-function BodyText({
-  testId,
-  body,
-  headers,
-}: {
-  testId: string;
-  body: StoredBody;
-  headers: Row[];
-}) {
-  return (
-    // Keyed per body: a body that failed to show must not leave its error on the next call opened in the same place
-    // (code review, finding 1).
-    <BodyBoundary key={bodyKey(body)} testId={testId}>
-      {'fileId' in body ? (
-        // One instance per file: an answer for a body no longer shown reaches an unmounted instance.
-        <PagedBodyText
-          key={body.fileId}
-          testId={testId}
-          file={body}
-          kind={bodyKind(headers)}
-        />
-      ) : (
-        <InlineBodyText testId={testId} bytes={body} kind={bodyKind(headers)} />
-      )}
-    </BodyBoundary>
-  );
-}
-
-// A stored body is identified by its file; an inline one by its bytes, which a call opened again receives anew.
-const inlineBodyKeys = new WeakMap<Uint8Array, string>();
-let inlineBodiesSeen = 0;
-function bodyKey(body: StoredBody): string {
-  if ('fileId' in body) return `file:${body.fileId}`;
-  let key = inlineBodyKeys.get(body);
-  if (!key) {
-    inlineBodiesSeen += 1;
-    key = `inline:${inlineBodiesSeen}`;
-    inlineBodyKeys.set(body, key);
-  }
-  return key;
-}
-
-// A body that cannot be shown stays inside its own area, so the form, the panel and History keep working.
-class BodyBoundary extends Component<
-  { testId: string; children: ReactNode },
-  { error: string | null }
-> {
-  state = { error: null as string | null };
-
-  static getDerivedStateFromError(error: unknown) {
-    return { error: errorText(error) };
-  }
-
-  componentDidCatch(error: unknown, info: ErrorInfo) {
-    console.error('Could not show the body', error, info.componentStack);
-  }
-
-  render() {
-    return this.state.error === null ? (
-      this.props.children
-    ) : (
-      <p data-testid={`${this.props.testId}-error`} className="error">
-        Could not show the body: {this.state.error}
-      </p>
-    );
-  }
-}
-
-type View = 'pretty' | 'raw';
-
-// Memoized: the status poll re-renders the app every 2 s, and this can hold 1 MiB.
-function InlineBodyText({
-  testId,
-  bytes,
-  kind,
-}: {
-  testId: string;
-  bytes: Uint8Array;
-  kind: BodyKind;
-}) {
-  // Pretty is the default for each body shown; a choice made on one body does not carry to the next.
-  const [choice, setChoice] = useState({ bytes, view: 'pretty' as View });
-  const view = choice.bytes === bytes ? choice.view : 'pretty';
-  const setView = (next: View) => setChoice({ bytes, view: next });
-  const text = useMemo(() => textDecoder().decode(bytes), [bytes]);
-  const shown = useMemo(() => {
-    if (kind === 'raw' || view === 'raw') return text;
-    const formatter = createFormatter(kind);
-    return formatter.push(text) + formatter.end();
-  }, [text, kind, view]);
-  return (
-    <div>
-      <BodyViewLabel
-        testId={testId}
-        kind={kind}
-        view={view}
-        bom={text.startsWith('\uFEFF')}
-        onChange={setView}
-      />
-      <MonacoBody
-        testId={testId}
-        text={shown}
-        language={languageOf(kind)}
-        loadedChars={text.length}
-      />
-    </div>
-  );
-}
-
-const languageOf = (kind: BodyKind) => (kind === 'raw' ? 'plaintext' : kind);
-
-// Monaco takes a leading byte order mark out of the text it draws (plan.md), so the label says it is there.
-const BOM_NOTE =
-  'The recorded text starts with a byte order mark (U+FEFF), which is not drawn.';
-
-// Pretty is a display of the recorded text; Raw is the recorded text itself. A raw-kind body has no switch, and
-// shows the byte order mark note on its own when it has one.
-function BodyViewLabel({
-  testId,
-  kind,
-  view,
-  bom,
-  onChange,
-}: {
-  testId: string;
-  kind: BodyKind;
-  view: View;
-  bom: boolean;
-  onChange: (view: View) => void;
-}) {
-  if (kind === 'raw') {
-    return bom ? (
-      <p data-testid={`${testId}-view`} data-view="raw">
-        {BOM_NOTE}
-      </p>
-    ) : null;
-  }
-  return (
-    <div className="row body-view">
-      <span data-testid={`${testId}-view`} data-view={view}>
-        {view === 'pretty'
-          ? 'Pretty-printed for reading; Raw shows the recorded text.'
-          : 'Raw: the recorded text.'}
-        {bom ? ` ${BOM_NOTE}` : null}
-      </span>
-      <button
-        type="button"
-        aria-pressed={view === 'pretty'}
-        onClick={() => onChange('pretty')}
-      >
-        Pretty
-      </button>
-      <button
-        type="button"
-        aria-pressed={view === 'raw'}
-        onClick={() => onChange('raw')}
-      >
-        Raw
-      </button>
-    </div>
-  );
-}
-
-function MonacoBody({
-  testId,
-  text,
-  language,
-  loadedChars,
-}: {
-  testId: string;
-  text: string;
-  language: string;
-  loadedChars: number;
-}) {
-  const host = useRef<HTMLDivElement>(null);
-  // The model is set by the effect below, which runs after the editor's own effect on every mount, StrictMode's
-  // second one included; setting it in onCreate as well built every model twice (code review, finding 6).
-  const editor = useBodyEditor(host);
-
-  useEffect(() => {
-    if (editor.current) setModel(editor.current, text, language);
-  }, [editor, text, language]);
-
-  return (
-    <div
-      ref={host}
-      className="body-editor"
-      data-testid={testId}
-      data-loaded-chars={loadedChars}
-    />
-  );
-}
-
-// Appends text at the end of the model as an edit: pages are never joined into one string, which would meet V8's
-// limit of 536,870,888 characters (plan.md).
-function appendToModel(model: monaco.editor.ITextModel, text: string) {
-  if (text === '') return;
-  const line = model.getLineCount();
-  const column = model.getLineMaxColumn(line);
-  model.applyEdits([
-    { range: new monaco.Range(line, column, line, column), text },
-  ]);
-}
-
-function PagedBodyText({
-  testId,
-  file,
-  kind,
-}: {
-  testId: string;
-  file: StoredFile;
-  kind: BodyKind;
-}) {
-  // Decoded pages, kept so a switch between Pretty and Raw can rebuild the model from them.
-  const pages = useRef<string[]>([]);
-  const [loadedChars, setLoadedChars] = useState(0);
-  const [bom, setBom] = useState(false);
-  const [view, setViewState] = useState<View>('pretty');
-  const viewRef = useRef<View>('pretty');
-  const [error, setError] = useState<string | null>(null);
-  const [reading, setReading] = useState(false);
-  const [loaded, setLoaded] = useState(0);
-  // Refs, not state: a double click happens before the next render.
-  const busy = useRef(false);
-  const shown = useRef(true);
-  const offset = useRef(0);
-  // Streaming, so a character split across two pages decodes correctly.
-  const decoder = useRef(textDecoder());
-  // The formatter for the model being shown; it carries its state from one page to the next.
-  const formatter = useRef<BodyFormatter | null>(null);
-  // A page ending in CR is held back by that CR until the next page: appended as two edits, a CR and the LF that
-  // follows it would show as two line breaks.
-  const heldCR = useRef('');
-  const host = useRef<HTMLDivElement>(null);
-
-  const complete = () => offset.current >= file.length;
-  const formatterFor = (shownView: View) =>
-    kind === 'raw' || shownView === 'raw' ? null : createFormatter(kind);
-  const shownText = (page: string, last: boolean) => {
-    const current = formatter.current;
-    const text =
-      heldCR.current +
-      (current ? current.push(page) + (last ? current.end() : '') : page);
-    heldCR.current = !last && text.endsWith('\r') ? '\r' : '';
-    return heldCR.current ? text.slice(0, -1) : text;
-  };
-
-  // A new model, with every page loaded so far appended through a new formatter.
-  const rebuild = (
-    target: monaco.editor.IStandaloneCodeEditor,
-    shownView: View,
-  ) => {
-    setModel(target, '', languageOf(kind));
-    formatter.current = formatterFor(shownView);
-    heldCR.current = '';
-    const model = target.getModel() as monaco.editor.ITextModel;
-    pages.current.forEach((page, index) => {
-      appendToModel(
-        model,
-        shownText(page, complete() && index === pages.current.length - 1),
-      );
-    });
-  };
-
-  const editor = useBodyEditor(host, (created) =>
-    rebuild(created, viewRef.current),
-  );
-
-  // A click handler: an error here reaches no error boundary, so it is shown in the body area like a failed read
-  // (code review, finding 2).
-  const setView = (next: View) => {
-    viewRef.current = next;
-    setViewState(next);
-    if (!editor.current) return;
-    try {
-      rebuild(editor.current, next);
-      setError(null);
-    } catch (caught) {
-      setError(`Could not show the body: ${errorText(caught)}`);
-    }
-  };
-
-  const readNext = useCallback(async () => {
-    if (busy.current || offset.current >= file.length) return;
-    busy.current = true;
-    setReading(true);
-    setError(null);
-    let failure: string | null = null;
-    try {
-      const got = await pigeon.readBody({
-        fileId: file.fileId,
-        offset: offset.current,
-        length: BODY_PAGE_BYTES,
-      });
-      if (!shown.current) return;
-      if (!got.ok) {
-        failure = got.message;
-      } else if (got.bytes.length === 0) {
-        failure = 'The stored body ended before its recorded length';
-      } else {
-        offset.current += got.bytes.length;
-        const last = offset.current >= file.length;
-        const text = decoder.current.decode(got.bytes, { stream: !last });
-        if (pages.current.length === 0 && text.startsWith('\uFEFF'))
-          setBom(true);
-        pages.current.push(text);
-        // Inside the try: an edit that throws is reported like a failed read.
-        const model = editor.current?.getModel();
-        if (model) appendToModel(model, shownText(text, last));
-        setLoadedChars((count) => count + text.length);
-        setLoaded(offset.current);
-      }
-    } catch (caught) {
-      failure = errorText(caught);
-    } finally {
-      busy.current = false;
-    }
-    if (!shown.current) return;
-    setReading(false);
-    setError(failure === null ? null : `Could not read the body: ${failure}`);
-  }, [file.fileId, file.length]);
-
-  useEffect(() => {
-    shown.current = true;
-    void readNext();
-    return () => {
-      shown.current = false;
-    };
-  }, [readNext]);
-
-  const remaining = file.length - loaded;
-  return (
-    <div>
-      <BodyViewLabel
-        testId={testId}
-        kind={kind}
-        view={view}
-        bom={bom}
-        onChange={setView}
-      />
-      <div
-        ref={host}
-        className="body-editor"
-        data-testid={testId}
-        data-loaded-chars={loadedChars}
-      />
-      {error ? (
-        <p data-testid={`${testId}-error`} className="error">
-          {error}
-        </p>
-      ) : null}
-      {remaining > 0 ? (
-        <p>
-          <span data-testid={`${testId}-remaining`} data-remaining={remaining}>
-            {remaining.toLocaleString()} of {file.length.toLocaleString()} bytes
-            not loaded
-          </span>{' '}
-          <button
-            type="button"
-            disabled={reading}
-            onClick={() => void readNext()}
-          >
-            Load more
-          </button>
-        </p>
-      ) : null}
-    </div>
-  );
 }
 
 // The History status filter (history-status-filter): a combo box whose list holds the statuses present, with counts.
@@ -3752,8 +2977,6 @@ function HistoryRow({
   );
 }
 
-type ReadableCall = Exclude<CallView, { state: 'unreadable' }>;
-
 function MethodBadge({ method }: { method: string }) {
   return (
     <span className={`method-badge method-${method.toLowerCase()}`}>
@@ -3784,27 +3007,6 @@ const pathOf = (url: string) => {
   return u ? `${u.pathname}${u.search}` : url;
 };
 const hostOf = (url: string) => parsedUrl(url)?.host ?? '';
-
-function codeText(call: ReadableCall): string {
-  if (call.state === 'in-flight') return '…';
-  if (call.state === 'interrupted' || !call.completion) return '—';
-  return 'error' in call.completion
-    ? 'ERR'
-    : String(call.completion.response.status);
-}
-
-function outcomeClass(call: ReadableCall): string {
-  if (call.state !== 'completed' || !call.completion) return 'faint';
-  if ('error' in call.completion) return 'err';
-  return statusClass(call.completion.response.status);
-}
-
-const durationText = (call: ReadableCall) => {
-  if (call.state === 'in-flight') return 'in flight';
-  if (call.state === 'interrupted' || !call.completion) return 'interrupted';
-  const ms = call.completion.durationMs;
-  return ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms)} ms`;
-};
 
 function outcome(call: Exclude<CallView, { state: 'unreadable' }>): string {
   if (call.state === 'in-flight') return 'in flight';

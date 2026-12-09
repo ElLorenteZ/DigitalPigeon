@@ -479,3 +479,31 @@ test('a large typed body pages in the panel, replays the same bytes, and Edit an
   await sendAndSeeNewRow();
   expect(capture.requests.at(-1)?.body.toString()).toBe(text);
 });
+
+// response-panel, phase 3: Pretty / Raw is drawn on the response tab row. Its byte order mark note stays above the body,
+// and the switch hides with the body's panel when another tab is chosen.
+test('on the response tab row, Pretty / Raw hides with the Body tab, and the byte order mark note stays above the body', async () => {
+  const { window } = testApp;
+  capture.respondWith({
+    status: 202,
+    headers: { 'Content-Type': 'application/json' },
+    body: Buffer.from('\uFEFF{"bom":true}'),
+  });
+  await window.getByLabel('Method').selectOption('GET');
+  await window.getByLabel('URL').fill(`${capture.url}/bom-${Date.now()}`);
+  await chooseBodyType(window, 'none');
+  await button('Send').click();
+
+  const result = window.getByTestId('result');
+  await expect(result.getByTestId('response-status')).toContainText('202');
+  await expect(result.getByTestId('response-body-bom')).toContainText(
+    'byte order mark',
+  );
+  const tabs = result.getByRole('tablist', { name: 'Response' });
+  const pretty = result.getByRole('button', { name: 'Pretty', exact: true });
+  await expect(pretty).toBeVisible();
+  await tabs.getByRole('tab', { name: /^Headers/ }).click();
+  await expect(pretty).toBeHidden();
+  await tabs.getByRole('tab', { name: /^Body / }).click();
+  await expect(pretty).toBeVisible();
+});

@@ -74,14 +74,20 @@ needs a change there is re-cut.
 |---|---|---|---|---|---|
 | 1 | Body in the code editor | Typing a JSON or XML body happens in a numbered, coloured editor; the body type picker sits on the tab row; send, save, Edit and replay carry the same text as before | 01 | done 2026-12-05 (PR #18 merged) | `body-code-editor` |
 | 2 | Request header: save bar, request bar, edit banner | One save bar (folder, name, unsaved marker, New / Save as new / Save), one request bar with the coloured URL and icon buttons; Edit of a call shows the "Editing a copy" banner and "Not sent yet"; a template opens with its source named | 01, 06, 10, 11 | done 2026-12-06 (PR #19 merged) | `request-header-bar` |
-| 3 | Query, headers, form and multipart editors | Name/value tables and the parts editor look like screen 07; a refused header is marked in its own row. Also moves `RequestForm`, `BodyEditor`, `RowsEditor` and `PartsEditor` out of `app.tsx` together (left there by `body-code-editor`, review F4: moving them apart makes two files import each other) | 07 | built 2026-12-08, in review | `request-editors` |
-| 4 | Response panel | Response header, chips with ×, Body / Headers / Request as sent tabs, Split by auth switch and the "not in X" environment notice look like screens 01 and 09 | 01, 09, 11 | later | — |
+| 3 | Query, headers, form and multipart editors | Name/value tables and the parts editor look like screen 07; a refused header is marked in its own row. Also moves `RequestForm`, `BodyEditor`, `RowsEditor` and `PartsEditor` out of `app.tsx` together (left there by `body-code-editor`, review F4: moving them apart makes two files import each other) | 07 | done 2026-12-08 (PR #21 merged) | `request-editors` |
+| 4 | Response panel | Response header, chips with ×, Body / Headers / Request as sent tabs, Split by auth switch and the "not in X" environment notice look like screens 01 and 09 | 01, 09, 11 | built 2026-12-08, in review | `response-panel` |
 | 5 | Call record | Screen 02's action row, chip row, other responses and stacked response column; one way back (breadcrumb) | 02 | later | — |
 | 6 | Environment pill, menu and dialog | The title-bar pill opens the environment menu; "Manage environments…" opens the dialog of screen 08; the detected-environment state shows | 01, 08, 09, 11 | later | — |
 | 7 | History and Saved sidebars | History: search, filters, status combo, By request / By day, group rows as screens 01 and 09. Saved: folder sections, in-place confirmation, New folder, empty state as screens 06 and 11 | 01, 06, 09, 11 | later | — |
 | 8 | Search results table | Screen 04: facets, chips, table with hover actions, masked auth labels | 04 | later | — |
 | 9 | Templates tree and import dialog | Screen 05: filter, tree chevrons and icons, dialog layout | 05 | later | — |
 | 10 | System states sweep | Each remaining card of screens 03 and 11 (database down or not configured, server unreachable, in flight, not recorded, empty results, delete with undo) matches its app state; status bar and toasts match | 03, 11 | later | — |
+
+**Carried into later slices** (from `response-panel` code review, 2026-12-09):
+- Slices 5 and 7: the call record's Other responses line and auth chip, and History's group names, show credentials
+  through `authLabel` / `abbreviate`; use `authKey` (`src/renderer/response/call-text.ts`), as the strip does.
+- Slice 10: a network-error response (ERR) has no "Request as sent" tab and no Recorded chip, also when picked from
+  the strip (`CompletionView`'s error branch).
 
 **Order rationale:**
 - Slice 1 first because it is the only slice with a technical unknown: the form's text has to live in an editable

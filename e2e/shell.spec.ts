@@ -236,6 +236,7 @@ test('each call opened shows its response body first, whichever tab the last one
     window.getByTestId('call-panel').getByTestId('call-request-line'),
   ).toContainText('/tab-b');
   await expect(
-    responseTabs.getByRole('tab', { name: 'Body', exact: true }),
+    // The Body tab names the body's kind after it (response-panel): "Body JSON", "Body Text".
+    responseTabs.getByRole('tab', { name: /^Body / }),
   ).toHaveAttribute('aria-selected', 'true');
 });

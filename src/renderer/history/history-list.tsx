@@ -35,6 +35,25 @@ export const groupText = (g: RequestGroup, splitByAuth: boolean) =>
     ...(splitByAuth ? { auth: g.auth?.value ?? '' } : {}),
   });
 
+// Each split group's auth as `authKey` names it; when two groups of one request read the same (short or same-tailed
+// credentials), the second and later get "(2)", "(3)" in list order (code review 1, 2).
+function splitAuthNames(
+  groups: RequestGroup[],
+  splitByAuth: boolean,
+): Map<string, string> {
+  const names = new Map<string, string>();
+  if (!splitByAuth) return names;
+  const seen = new Map<string, number>();
+  for (const g of groups) {
+    const base = authKey(g.auth);
+    const key = `${g.method} ${g.path} · ${base}`;
+    const n = (seen.get(key) ?? 0) + 1;
+    seen.set(key, n);
+    names.set(groupText(g, true), n === 1 ? base : `${base} (${n})`);
+  }
+  return names;
+}
+
 function outcome(call: Exclude<CallView, { state: 'unreadable' }>): string {
   if (call.state === 'in-flight') return 'in flight';
   if (call.state === 'interrupted' || !call.completion) return 'interrupted';
@@ -43,6 +62,9 @@ function outcome(call: Exclude<CallView, { state: 'unreadable' }>): string {
     : String(call.completion.response.status);
 }
 
+// A row per call, as the design's History Row: method badge, path with host and time, status with duration. Rows group
+// under the day they were sent. The visible text is split up, so the row's accessible name keeps the whole call.
+// History grouped by request (history-grouping): each group named by method, path and, when split, its auth.
 export function HistoryList({
   calls,
   loaded,
@@ -102,6 +124,7 @@ export function HistoryList({
     ? (groups.groups ?? []).reduce((sum, g) => sum + g.count, 0)
     : calls.length;
   const shownError = byRequest ? (groups.error ?? error) : error;
+  const authNames = splitAuthNames(groups.groups ?? [], splitByAuth);
   // An expanded group's first call is brought into view when its calls arrive (T2.9).
   const firstExpanded = useRef<HTMLLIElement>(null);
   const expandedShown = expandedCalls.length > 0 ? expandedText : '';
@@ -193,8 +216,9 @@ export function HistoryList({
             const text = groupText(g, splitByAuth);
             const expanded = text === expandedText;
             const callCount = `${g.count} ${g.count === 1 ? 'call' : 'calls'}`;
-            // The auth by scheme and credential tail only, as the strip names it (response-panel code review).
-            const auth = splitByAuth ? ` · ${authKey(g.auth)}` : '';
+            // The auth by scheme and credential tail only, as the strip names it (response-panel code review); two
+            // auths that read the same are told apart by a number (code review 1, 2).
+            const auth = splitByAuth ? ` · ${authNames.get(text) ?? ''}` : '';
             return (
               <li key={text} className="request-group">
                 <button
@@ -219,7 +243,7 @@ export function HistoryList({
                     </span>
                     {/* The auth on a line of its own, so a long value is cut short rather than wrapped. */}
                     {splitByAuth ? (
-                      <span className="meta">{authKey(g.auth)}</span>
+                      <span className="meta">{authNames.get(text)}</span>
                     ) : null}
                   </span>
                   <span className="result">
@@ -301,6 +325,7 @@ function HistoryRow({
       <button
         type="button"
         className="history-row"
+        title={compact ? call.send.request.url : undefined}
         aria-label={`${call.send.request.method} ${call.send.request.url} — ${outcome(call)} · ${call.send.sentAt.toLocaleString()}`}
         onClick={() => onOpen(call.send._id)}
       >

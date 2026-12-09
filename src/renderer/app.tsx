@@ -131,6 +131,9 @@ const HISTORY_POLL_MS = 500;
  */
 const statusKeyOf = (statuses: readonly string[]) => JSON.stringify(statuses);
 
+// The search shortcut is ⌘K on a Mac and Ctrl+K elsewhere (history-sidebar, code review 1, 4).
+const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform);
+
 export function App() {
   const [status, setStatus] = useState<StatusView | null>(null);
   // History for the environment and the statuses it was fetched for ('' = All), so a list for one environment or
@@ -247,7 +250,20 @@ export function App() {
   const searchInput = useRef<HTMLInputElement>(null);
   useEffect(() => {
     const onKey = (event: globalThis.KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+      // Only the platform's own modifier; never over a modal dialog, inside the code editor (Monaco's ⌘K chords), or
+      // after another handler took the key (code review 1, 1).
+      const modifier = IS_MAC ? event.metaKey : event.ctrlKey;
+      const target = event.target as Element | null;
+      if (
+        !modifier ||
+        event.key.toLowerCase() !== 'k' ||
+        event.defaultPrevented ||
+        document.querySelector('[aria-modal="true"]') ||
+        target?.closest('.monaco-editor')
+      ) {
+        return;
+      }
+      {
         event.preventDefault();
         setSidebarTab('history');
         // The tab panel shows on the next render; focus after it.
@@ -1426,12 +1442,12 @@ export function App() {
                 ref={searchInput}
                 type="search"
                 aria-label="Search history"
-                aria-keyshortcuts="Meta+K Control+K"
+                aria-keyshortcuts={IS_MAC ? 'Meta+K' : 'Control+K'}
                 placeholder="Search URL, body or header…"
                 value={searchText}
                 onChange={(e) => setSearchText(e.target.value)}
               />
-              <kbd aria-hidden="true">⌘K</kbd>
+              <kbd aria-hidden="true">{IS_MAC ? '⌘K' : 'Ctrl K'}</kbd>
             </div>
             {/* While a search runs, its status facet: counts under the text and the other filters. */}
             <StatusFilter
@@ -2158,8 +2174,6 @@ function useResponses(
     : { calls: [], error: null };
 }
 
-// History grouped by request (history-grouping), tagged with the split it was asked for: a list fetched with the other
-// split is never shown. Refetched when History changes, as the strips are.
 // The statuses the selected environment's calls were answered with (history-status-filter), tagged with the
 // environment they were listed for, like the request groups.
 function useStatusCodes(
@@ -2277,9 +2291,6 @@ function usePreference<T extends string>(
   );
   return [value, set];
 }
-
-// The History status filter (history-status-filter): a combo box whose list holds the statuses present, with counts.
-// Several can be selected; none keeps every call. A selected status missing from the options stays listed with 0.
 
 // Slice 9: the History search's filters. `""` in a list means "none".
 interface Filters {

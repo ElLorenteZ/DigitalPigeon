@@ -17,6 +17,8 @@ import {
   showRequestTab,
   showSidebarTab,
   stubOperation,
+  closeEnvironments,
+  openEnvironments,
 } from './support';
 
 let capture: CaptureServer;
@@ -164,6 +166,17 @@ test('Split by auth gives each Authorization value its own group', async () => {
     'Bearer …aaaa',
   );
   await expect(groups()).not.toContainText('alpha-token');
+  // Two short credentials both read "Bearer …": the second is numbered, so the names stay apart (code review 1, 2).
+  await sendTo('/dupe', 200, 'Bearer one');
+  await sendTo('/dupe', 200, 'Bearer two');
+  await expect(
+    groups().getByRole('button', { name: /^GET \/dupe · Bearer … — 1 call$/ }),
+  ).toHaveCount(1);
+  await expect(
+    groups().getByRole('button', {
+      name: /^GET \/dupe · Bearer … \(2\) — 1 call$/,
+    }),
+  ).toHaveCount(1);
   // Calls with no auth header are a group of their own, named so.
   await expect(
     groups().getByRole('button', {
@@ -309,4 +322,18 @@ test('⌘K or Ctrl+K focuses the History search from any sidebar tab', async () 
   await expect(
     window.getByRole('tab', { name: 'History', exact: true }),
   ).toHaveAttribute('aria-selected', 'true');
+
+  // Over a modal dialog the shortcut does nothing: focus stays in the dialog (code review 1, 1).
+  await openEnvironments(window);
+  await window.getByLabel('New environment name').focus();
+  await window.keyboard.press('ControlOrMeta+k');
+  // The shortcut focuses on the next frame: let two pass before reading focus.
+  await window.evaluate(
+    () =>
+      new Promise((done) =>
+        requestAnimationFrame(() => requestAnimationFrame(done)),
+      ),
+  );
+  await expect(window.getByLabel('New environment name')).toBeFocused();
+  await closeEnvironments(window);
 });

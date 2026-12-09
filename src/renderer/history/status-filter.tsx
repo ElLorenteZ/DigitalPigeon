@@ -3,6 +3,8 @@ import { type KeyboardEvent, useId, useState } from 'react';
 import { byStatus } from '../../core/status';
 import type { StatusOption } from '../../shared/ipc-contract';
 
+// The History status filter (history-status-filter): a combo box whose list holds the statuses present, with counts.
+// Several can be selected; none keeps every call. A selected status missing from the options stays listed with 0.
 export function StatusFilter({
   options,
   error,
@@ -166,6 +168,3 @@ export function StatusFilter({
     </div>
   );
 }
-
-// A row per call, as the design's History Row: method badge, path with host and time, status with duration. Rows group
-// under the day they were sent. The visible text is split up, so the row's accessible name keeps the whole call.

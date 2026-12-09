@@ -100,3 +100,37 @@ calls" (the total under no filter is not fetched).
 PASS.
 
 **Drift:** none.
+
+## Code review fixes — pass 1 (2026-12-09)
+
+`/code-review main...history-sidebar`: 6 findings, all **fixed**.
+
+1. (important) ⌘K fired over modal dialogs, inside Monaco, after other handlers, and with Ctrl on a Mac — the handler
+   now needs the platform's modifier (`IS_MAC`), and skips `defaultPrevented`, an open `[aria-modal="true"]`, and
+   targets inside `.monaco-editor`.
+2. (important) Split groups whose auths read the same under `authKey` had the same name — `splitAuthNames` numbers
+   the second and later "(2)", "(3)".
+3. Compact rows hid host and query — the row's `title` holds the URL.
+4. "⌘K" shown on Windows / Linux — "Ctrl K" there; `aria-keyshortcuts` per platform.
+5. 36px gutter left on group rows — removed.
+6. Comments left behind by the move — moved beside `StatusFilter` / `HistoryList`, or removed.
+
+```
+$ npx playwright test e2e/history-grouping.spec.ts --repeat-each=3
+  27 passed (16.1s)
+red 1 — no modal check (after waiting two frames; the first red run passed because the check read focus before the
+shortcut's next-frame focus):
+    Error: expect(locator).toBeFocused() failed
+    Received: inactive
+    > 337 |   await expect(window.getByLabel('New environment name')).toBeFocused();
+red 2 — no numbering:
+    Expected: 1
+    Received: 2
+    > 174 |   ).toHaveCount(1);
+$ npm run test:unit
+      Tests  566 passed (566)
+$ npm run test:e2e
+  180 passed (2.2m)
+```
+
+No review pass has run on these fixes (author's session instruction; recorded in `review.md`).

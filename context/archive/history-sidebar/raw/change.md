@@ -1,11 +1,11 @@
 ---
 change_id: history-sidebar
 title: History sidebar as screens 01 and 09 — header, search, status filter, view row, group rows
-status: new
+status: closed
 ticket: null
 created: 2026-12-09
 updated: 2026-12-09
-closed: null
+closed: 2026-12-09
 produced-by: lz-change
 ---
 
@@ -40,3 +40,4 @@ specs and can ship apart.
 - Author instruction for this session (2026-12-09): no questions; merge each slice to `main` once its gates pass;
   decisions follow the design and are recorded as agent decisions.
 - Branch: `history-sidebar`.
+- Outcome (2026-12-09): shipped — 3 phases, 1 code review pass, lz-review merge.

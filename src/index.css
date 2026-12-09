@@ -1863,8 +1863,7 @@ button.save.has-changes svg {
 }
 
 /* A gutter on the right of every row for its × (a call) or chevron (a group), so neither sits on the status code. */
-.history-list li[data-state] > .history-row,
-.request-group > .history-row {
+.history-list li[data-state] > .history-row {
   padding-right: 36px;
 }
 

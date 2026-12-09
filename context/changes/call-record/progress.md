@@ -241,3 +241,19 @@ red — CallPanel rendered without the openPending check:
 red — crumb id set only after a successful open:
     Expected: not "#1d8aabbe…fee0"
     Received: "#1d8aabbe…fee0"
+
+**Full e2e after pass 2's fixes:** three full runs on a loaded machine (Spotlight indexing and a VPN helper at about
+300% CPU, load average 10–23) took 26, 51 and 7.1 minutes. Each failed a different set of tests: 3, then 4, then 1.
+The last failure was `shell.spec.ts:201`, where the send was refused with "Database not running". Every failing file
+passes when run alone:
+
+```
+$ npx playwright test e2e/request-header.spec.ts      23 passed (9.2s)
+$ npx playwright test e2e/bodies.spec.ts              10 passed (13.0s)
+$ npx playwright test e2e/status-filter.spec.ts e2e/panel-actions.spec.ts   11 passed (9.7s)
+$ npx playwright test e2e/shell.spec.ts               10 passed (3.9s)
+$ npx playwright test   (third run)                   173 passed, 1 failed (7.1m)
+```
+
+The failures are attributed to the machine's load, not to this change: `openPending` is set and cleared only in
+`openCall`, and `latestOpen` has no other writer (`rg latestOpen src/renderer/app.tsx`).

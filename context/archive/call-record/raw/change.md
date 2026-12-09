@@ -1,11 +1,11 @@
 ---
 change_id: call-record
 title: Restyle the call record as screen 02 — action row, chips, other responses, stacked response
-status: new
+status: closed
 ticket: null
 created: 2026-12-09
 updated: 2026-12-09
-closed: null
+closed: 2026-12-09
 produced-by: lz-change
 ---
 
@@ -46,3 +46,4 @@ merge directly to master until the roadmap is completed" (author, 2026-12-09). T
 - Roadmap decision for slice 5 taken under that instruction: the breadcrumb replaces "Back to the request".
 - Prior art: `context/archive/response-panel/record.md` (shared `CompletionView`, `RequestAsSent`, `authKey`).
 - Branch: `call-record`.
+- Outcome (2026-12-09): shipped — 5 phases done, 3 code review passes, lz-review merge; merged to main with this branch.

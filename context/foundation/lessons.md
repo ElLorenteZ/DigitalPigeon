@@ -467,3 +467,21 @@ response-panel: the test took about 7 s against Vitest's 5 s default in two full
 No source change caused it. A timeout raise or a look at the curl install is the author's call. A second slow
 timing-bound test would point at the machine rather than the test.
 Source: `context/archive/response-panel/raw/progress.md`, "Code review fixes — pass 1" and "pass 3".
+
+### 2026-12-09 — A stub that answers with its own ids can hide a check that compares ids
+
+`open-call-failures.spec.ts` stubbed get-call with `_id` set to a URL, not the id the app asked for. The app's
+`opened.send._id === sendId` check in `deleteLater` then never matched a History row, and the red run for "deleting
+the call shown before keeps the call view on the next one" passed with the fix removed. The stub now answers with the
+id asked for. Single incident; a candidate rule would be "a stub returns the identifiers the caller asked for",
+checkable in review. Promote on a second incident.
+Source: `context/archive/call-record/raw/progress.md`, code review fixes pass 3.
+
+### 2026-12-09 — Full e2e runs fail at random under heavy machine load
+
+During `call-record`, Spotlight indexing and a VPN helper held about 300% CPU (load average 10–23). Three full e2e
+runs took 26, 51 and 7.1 minutes and failed 3, 4 and 1 different tests (timeouts, a closed page, "Database not
+running"); every failing file passed alone, and the suite passed in 2.0 minutes once the load dropped. Related to the
+`curl.int.test.ts` timeout entry above (same machine, same day): both are environment, not code. Not a rule: the
+response is to check `uptime` and rerun the failing files alone before debugging, and to record both in the ledger.
+Source: `context/archive/call-record/raw/progress.md`, "Full e2e after pass 2's fixes".

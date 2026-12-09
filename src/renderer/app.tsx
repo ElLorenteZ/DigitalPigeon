@@ -186,6 +186,9 @@ export function App() {
   // The call last asked for: the breadcrumb names it while it loads and after a failed open, not the previous call
   // (call-record code review, 2).
   const [openingId, setOpeningId] = useState<string | null>(null);
+  // True until the last open answers: the previous call's panel, and its Delete and Resend, are not shown under the
+  // next call's name meanwhile (call-record code review 2, finding 1).
+  const [openPending, setOpenPending] = useState(false);
   const [openError, setOpenError] = useState<string | null>(null);
   const [openedCurl, setOpenedCurl] = useState<CurlOutcome | null>(null);
   const [editError, setEditError] = useState<string | null>(null);
@@ -803,12 +806,14 @@ export function App() {
     }
     setView('call');
     setOpeningId(sendId);
+    setOpenPending(true);
     setOpenedCurl(null);
     setEditError(null);
     setOpenError(null);
     try {
       const got = await pigeon.getCall(sendId);
       if (thisOpen !== latestOpen.current) return;
+      setOpenPending(false);
       if (!got.ok) {
         setOpened(null);
         setOpenError(got.message);
@@ -820,6 +825,7 @@ export function App() {
       }
     } catch (error) {
       if (thisOpen !== latestOpen.current) return;
+      setOpenPending(false);
       setOpened(null);
       setOpenError(errorText(error));
     }
@@ -1651,7 +1657,12 @@ export function App() {
                   Could not open the call: {openError}
                 </p>
               ) : null}
-              {opened ? (
+              {openPending ? (
+                <p data-testid="open-status" className="empty">
+                  Loading the call…
+                </p>
+              ) : null}
+              {opened && !openPending ? (
                 <CallPanel
                   call={opened}
                   canReplay={canSend && !inFlight}

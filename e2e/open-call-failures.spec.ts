@@ -109,6 +109,8 @@ test.describe('a failed open does not leave the previous call acting as the open
 
       await row(0).click();
       await expect(requestLine()).toContainText('http://a.test/');
+      const shownId =
+        (await breadcrumb(testApp.window).locator('code').textContent()) ?? '';
 
       await row(1).click();
       await expect(testApp.window.getByTestId('open-error')).toBeVisible();
@@ -120,8 +122,10 @@ test.describe('a failed open does not leave the previous call acting as the open
       });
       await expect(back).toBeVisible();
       // The crumb names the call that failed to open, not the one shown before it (code review 2).
-      await expect(breadcrumb(testApp.window)).toContainText('#');
-      await expect(breadcrumb(testApp.window)).not.toContainText('…est/');
+      await expect(breadcrumb(testApp.window).locator('code')).toHaveText(/^#/);
+      await expect(breadcrumb(testApp.window).locator('code')).not.toHaveText(
+        shownId,
+      );
       await back.click();
       await expect(testApp.window.getByLabel('URL')).toBeVisible();
     });
@@ -148,7 +152,7 @@ test('when two opens overlap, the last click wins whichever answer arrives last'
 // T2.10: a page requested for one body must not appear under the next call. The answers are arranged at the
 // network layer, because their order cannot be arranged from outside.
 // call-record code review 2: while the next call loads, the breadcrumb names it, not the call still on screen.
-test('while a call loads, the breadcrumb names the call asked for, not the one shown', async () => {
+test("while a call loads, the breadcrumb names it and the previous call's panel is not shown", async () => {
   await stubGetCall([
     { call: 'http://shown.test/' },
     { call: 'http://loading.test/', hold: true },
@@ -160,7 +164,9 @@ test('while a call loads, the breadcrumb names the call asked for, not the one s
 
   await row(1).click();
   await expect(id).not.toHaveText(shownId);
-  await expect(requestLine()).toContainText('http://shown.test/');
+  // The previous call's panel, with its Delete and Resend, is not shown under the next call's name (code review 2).
+  await expect(testApp.window.getByTestId('open-status')).toBeVisible();
+  await expect(testApp.window.getByTestId('call-panel')).toHaveCount(0);
 
   held.release();
   await settle(testApp.window);

@@ -216,3 +216,28 @@ red — crumb id from `opened`:
 red — sr-only base address emptied:
     Expected: "env: alpha — http://127.0.0.1:56453/api"
     Received: "env: alpha"
+
+## Code review fixes — pass 2 (2026-12-09)
+
+`/code-review main...call-record` after pass 1's fixes: 5 findings.
+
+1. While the next call loads, the panel and its Delete / Resend still act on the previous call under the next call's
+   name — **fixed**: `openPending` from `openCall` until the latest open answers; meanwhile "Loading the call…"
+   (`data-testid="open-status"`) and no `CallPanel`. Scenario extended in `open-call-failures.spec.ts`.
+2. Crumb label "History" — **accept** (as pass 1, item 1).
+3. The failed-open crumb assertion could not fail — **fixed**: it captures the id shown before and asserts the crumb's
+   id differs.
+4. `layout="stacked"` ignores other props silently — **accept**: one caller; the prop's comment names the props that
+   do not apply.
+5. In-flight state icon unstyled — **fixed**: colour and spin, none under `prefers-reduced-motion`.
+
+```
+$ npx playwright test e2e/open-call-failures.spec.ts --repeat-each=3
+  15 passed (7.2s)
+red — CallPanel rendered without the openPending check:
+    Expected: 0
+    Received: 1
+    > 169 |   await expect(testApp.window.getByTestId('call-panel')).toHaveCount(0);
+red — crumb id set only after a successful open:
+    Expected: not "#1d8aabbe…fee0"
+    Received: "#1d8aabbe…fee0"

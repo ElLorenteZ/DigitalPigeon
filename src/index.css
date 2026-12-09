@@ -1400,6 +1400,17 @@ button.save.has-changes svg {
   color: var(--ok);
 }
 
+.chip.state-in-flight svg {
+  color: var(--info);
+  animation: spin 1s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chip.state-in-flight svg {
+    animation: none;
+  }
+}
+
 .chip.state-interrupted svg {
   color: var(--warn);
 }
@@ -2524,4 +2535,10 @@ button.link {
 }
 .kv-note.copy svg {
   color: var(--accent);
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
 }

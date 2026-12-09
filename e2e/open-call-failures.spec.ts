@@ -119,7 +119,9 @@ test.describe('a failed open does not leave the previous call acting as the open
         exact: true,
       });
       await expect(back).toBeVisible();
-      await expect(breadcrumb(testApp.window)).not.toContainText('#');
+      // The crumb names the call that failed to open, not the one shown before it (code review 2).
+      await expect(breadcrumb(testApp.window)).toContainText('#');
+      await expect(breadcrumb(testApp.window)).not.toContainText('…est/');
       await back.click();
       await expect(testApp.window.getByLabel('URL')).toBeVisible();
     });
@@ -145,6 +147,27 @@ test('when two opens overlap, the last click wins whichever answer arrives last'
 
 // T2.10: a page requested for one body must not appear under the next call. The answers are arranged at the
 // network layer, because their order cannot be arranged from outside.
+// call-record code review 2: while the next call loads, the breadcrumb names it, not the call still on screen.
+test('while a call loads, the breadcrumb names the call asked for, not the one shown', async () => {
+  await stubGetCall([
+    { call: 'http://shown.test/' },
+    { call: 'http://loading.test/', hold: true },
+  ]);
+  const id = breadcrumb(testApp.window).locator('code');
+  await row(0).click();
+  await expect(requestLine()).toContainText('http://shown.test/');
+  const shownId = (await id.textContent()) ?? '';
+
+  await row(1).click();
+  await expect(id).not.toHaveText(shownId);
+  await expect(requestLine()).toContainText('http://shown.test/');
+
+  held.release();
+  await settle(testApp.window);
+  await expect(requestLine()).toContainText('http://loading.test/');
+  await expect(id).not.toHaveText(shownId);
+});
+
 test('a page read for a body no longer shown is ignored', async () => {
   const stored = (fileId: string) => ({ fileId, length: 3 * 1024 * 1024 });
   await stubGetCall([

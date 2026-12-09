@@ -125,7 +125,9 @@ test('a path goes to the chosen environment, a switch takes effect at once, and 
   await expect(history).toHaveCount(2);
 
   await history.nth(1).getByRole('button').first().click();
-  await expect(panel.getByTestId('call-environment')).toHaveText('env: alpha');
+  await expect(panel.getByTestId('call-environment')).toHaveText(
+    `env: alpha — ${a.url}/api`,
+  );
   await expect(panel.getByTestId('call-environment')).toHaveAttribute(
     'title',
     `${a.url}/api`,
@@ -143,7 +145,9 @@ test('a path goes to the chosen environment, a switch takes effect at once, and 
   ]);
   await history.first().getByRole('button').first().click();
   await history.nth(1).getByRole('button').first().click();
-  await expect(panel.getByTestId('call-environment')).toHaveText('env: alpha');
+  await expect(panel.getByTestId('call-environment')).toHaveText(
+    `env: alpha — ${a.url}/api`,
+  );
   await expect(panel.getByTestId('call-environment')).toHaveAttribute(
     'title',
     `${a.url}/api`,
@@ -223,7 +227,7 @@ test('a full URL under an environment moves the select to it and records it; a U
   );
   await history.first().getByRole('button').first().click();
   await expect(panel.getByTestId('call-environment')).toHaveText(
-    'env: detected',
+    `env: detected — ${c.url}/det`,
   );
   await expect(panel.getByTestId('call-environment')).toHaveAttribute(
     'title',
@@ -275,7 +279,7 @@ test('a choice made while a full-URL send is in flight is kept when the send is 
     await select.selectOption({ label: 'All' });
     await history.first().getByRole('button').first().click();
     await expect(panel.getByTestId('call-environment')).toHaveText(
-      'env: heldmatch',
+      `env: heldmatch — ${c.url}/held`,
     );
     await expect(panel.getByTestId('call-environment')).toHaveAttribute(
       'title',

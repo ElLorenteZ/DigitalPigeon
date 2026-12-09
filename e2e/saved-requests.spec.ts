@@ -292,7 +292,9 @@ test('one saved request goes to whichever environment is chosen, and calls keep 
   // environment's calls only (environment-aware-history): All lists both.
   await select.selectOption({ label: 'All' });
   await history().nth(1).getByRole('button').first().click();
-  await expect(panel.getByTestId('call-environment')).toHaveText('env: first');
+  await expect(panel.getByTestId('call-environment')).toHaveText(
+    `env: first — ${capture.url}/v1`,
+  );
   await expect(panel.getByTestId('call-environment')).toHaveAttribute(
     'title',
     `${capture.url}/v1`,
@@ -308,7 +310,9 @@ test('one saved request goes to whichever environment is chosen, and calls keep 
   );
   expect(capture.requests).toHaveLength(2);
   await history().first().getByRole('button').first().click();
-  await expect(panel.getByTestId('call-environment')).toHaveText('env: first');
+  await expect(panel.getByTestId('call-environment')).toHaveText(
+    `env: first — ${capture.url}/v1`,
+  );
   await expect(panel.getByTestId('call-environment')).toHaveAttribute(
     'title',
     `${capture.url}/v1`,

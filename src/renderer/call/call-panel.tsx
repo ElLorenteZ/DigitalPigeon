@@ -157,6 +157,8 @@ export function CallPanel({
           >
             <Globe size={12} aria-hidden="true" />
             env: {call.send.environment.name}
+            {/* The base address is the tooltip for a pointer and read out for a screen reader (code review, 3). */}
+            <span className="sr-only"> — {call.send.environment.baseUrl}</span>
           </span>
         ) : null}
         {call.send.savedRequestId ? (

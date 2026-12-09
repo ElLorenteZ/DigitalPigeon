@@ -189,3 +189,30 @@ Alignment judgement is the author's (M3 exit criterion 1).
 PASS.
 
 **Drift:** none.
+
+## Code review fixes — pass 1 (2026-12-09)
+
+`/code-review main...call-record`: 5 findings. Dispositions (agent, under the author's session instruction):
+
+1. Crumb reads "History" when it returns to the request form — **accept**: screen 02 draws "History"; the History list
+   stays in the sidebar beside the call.
+2. The crumb shows the previous call's id while the next loads, and none after a failed open — **fixed**:
+   `openingId` holds the call last asked for (`openCall`), and the crumb names it. New scenario in
+   `open-call-failures.spec.ts` ("while a call loads, the breadcrumb names the call asked for"); the failed-open
+   scenario asserts the crumb holds an id that is not the previous call's.
+3. The base address is only a tooltip — **fixed**: also sr-only text in the chip (`env: alpha — <base>` for a screen
+   reader); 6 assertions ported.
+4. No response size in the record — **accept**: screen 02 draws none; the stacked layout ignores `heading`.
+5. Short custom auth header shows "…" — **dispute**: `authOf` (`src/core/headers.ts:11-22`) returns only
+   Authorization or Cookie.
+
+```
+$ npx playwright test e2e/open-call-failures.spec.ts e2e/environments.spec.ts e2e/saved-requests.spec.ts --repeat-each=3
+  96 passed (52.2s)
+red — crumb id from `opened`:
+    Expected: not "#http://s…est/"
+    Received: "#http://s…est/"
+    > 162 |   await expect(id).not.toHaveText(shownId);
+red — sr-only base address emptied:
+    Expected: "env: alpha — http://127.0.0.1:56453/api"
+    Received: "env: alpha"

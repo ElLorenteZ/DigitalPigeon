@@ -183,6 +183,9 @@ export function App() {
   const [form, setForm] = useState<Form>(EMPTY_FORM);
   const [formCurl, setFormCurl] = useState<CurlOutcome | null>(null);
   const [opened, setOpened] = useState<Opened | null>(null);
+  // The call last asked for: the breadcrumb names it while it loads and after a failed open, not the previous call
+  // (call-record code review, 2).
+  const [openingId, setOpeningId] = useState<string | null>(null);
   const [openError, setOpenError] = useState<string | null>(null);
   const [openedCurl, setOpenedCurl] = useState<CurlOutcome | null>(null);
   const [editError, setEditError] = useState<string | null>(null);
@@ -799,6 +802,7 @@ export function App() {
       setCallReturn(view === 'results' ? 'results' : 'workspace');
     }
     setView('call');
+    setOpeningId(sendId);
     setOpenedCurl(null);
     setEditError(null);
     setOpenError(null);
@@ -1633,10 +1637,10 @@ export function App() {
               <ChevronRight size={12} aria-hidden="true" />
               <h2>
                 Call
-                {opened ? (
+                {openingId ? (
                   <>
                     {' '}
-                    <code>#{shortId(opened.send._id)}</code>
+                    <code>#{shortId(openingId)}</code>
                   </>
                 ) : null}
               </h2>

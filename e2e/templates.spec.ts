@@ -92,6 +92,32 @@ test('a spec is previewed by tag or path segment, and Generate files it into the
   ).toBeVisible();
 });
 
+// templates-tree (screen 05): the filter narrows the tree to templates whose path or name holds the text, and says so
+// when none does.
+test('the filter narrows the tree by path or name, and says when nothing matches', async () => {
+  const { window } = testApp;
+  await window.getByRole('tab', { name: 'Templates', exact: true }).click();
+  const filter = window.getByLabel('Filter templates');
+  // A folded source opens when a filter is set, so its matches show (code review 1).
+  await tree().locator('summary', { hasText: 'Orders API' }).click();
+  await expect(
+    tree().getByRole('button', { name: /^GET \/orders\b/ }),
+  ).toBeHidden();
+  await filter.fill('customers');
+  await expect(
+    tree().getByRole('button', { name: /\/customers/ }),
+  ).not.toHaveCount(0);
+  await expect(
+    tree().getByRole('button', { name: /^GET \/orders\b/ }),
+  ).toHaveCount(0);
+  await filter.fill('no-such-template');
+  await expect(window.getByTestId('templates-no-match')).toBeVisible();
+  await filter.fill('');
+  await expect(
+    tree().getByRole('button', { name: /^GET \/orders\b/ }),
+  ).toBeVisible();
+});
+
 test('a template opens into the form and sends to the active environment', async () => {
   const { window } = testApp;
   await openEnvironments(window);

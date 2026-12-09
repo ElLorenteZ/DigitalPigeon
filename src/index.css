@@ -2456,6 +2456,53 @@ button.link {
 .templates-actions button {
   flex: 1;
   min-height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+/* Screen 05 (templates-tree): the tree's chevrons, source and directory icons; the native marker is replaced. */
+.templates .search-box {
+  margin-bottom: 8px;
+}
+
+.tree summary::-webkit-details-marker {
+  display: none;
+}
+
+.tree summary .chev {
+  color: var(--faint);
+  flex-shrink: 0;
+  transition: transform 0.12s;
+}
+
+.tree details:not([open]) > summary .chev {
+  transform: rotate(-90deg);
+}
+
+.tree .source-icon {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.tree .dir-icon {
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.tree .dir-name {
+  font-size: 12px;
+}
+
+.template-row:hover {
+  background: var(--hover);
+}
+
+.dialog-footer .muted {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .tree,
@@ -2470,6 +2517,7 @@ button.link {
 }
 
 .tree summary {
+  list-style: none;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -2484,6 +2532,9 @@ button.link {
 
 .tree summary .count {
   margin-left: auto;
+  color: var(--faint);
+  font-family: var(--mono);
+  font-size: 10px;
 }
 
 .source-name {
@@ -2506,6 +2557,7 @@ button.link {
 .template-row .path {
   font-family: var(--mono);
   font-size: 12px;
+  color: var(--muted);
 }
 
 .dialog-backdrop {

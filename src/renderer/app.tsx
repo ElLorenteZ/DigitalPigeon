@@ -1,7 +1,17 @@
 // Renderer: request form, response view, history list, database status.
 // Request and response bodies are untrusted input: rendered as text only, never as HTML (AGENTS.md).
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight, Search } from 'lucide-react';
 import { RequestForm } from './request/request-form';
+import { StatusFilter } from './history/status-filter';
+import {
+  HistoryList,
+  MethodBadge,
+  type RequestGroupsState,
+  groupKeyText,
+  groupText,
+  hostOf,
+  pathOf,
+} from './history/history-list';
 import { EnvironmentsDialog } from './environment/environments-dialog';
 import { EnvironmentMenu } from './environment/environment-menu';
 import { CallPanel, type Opened } from './call/call-panel';
@@ -10,7 +20,6 @@ import { errorText } from './text';
 import {
   type ReadableCall,
   sentTo,
-  authLabel,
   codeText,
   durationText,
   outcomeClass,
@@ -37,12 +46,9 @@ import {
   statusOf,
 } from './request/form-state';
 import {
-  type KeyboardEvent,
   type ReactNode,
-  type Ref,
   useCallback,
   useEffect,
-  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -237,6 +243,20 @@ export function App() {
   // select change and Clear return to following (environment-aware-history). Kept out of `filters`, which turn search on.
   const [searchFollowsSelect, setSearchFollowsSelect] = useState(true);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  // ⌘K (Ctrl+K) brings up History's search field, as screens 01 and 04 hint (history-sidebar, D2).
+  const searchInput = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setSidebarTab('history');
+        // The tab panel shows on the next render; focus after it.
+        requestAnimationFrame(() => searchInput.current?.focus());
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
   const [searchResult, setSearchResult] = useState<SearchResult | null>(null);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   // Bumped when a delete or a resend lands, so lists that History's newest rows do not change are fetched again (code
@@ -1401,18 +1421,17 @@ export function App() {
             hidden={sidebarTab !== 'history'}
           >
             <div className="search-box">
+              <Search size={14} aria-hidden="true" />
               <input
+                ref={searchInput}
                 type="search"
                 aria-label="Search history"
+                aria-keyshortcuts="Meta+K Control+K"
                 placeholder="Search URL, body or header…"
                 value={searchText}
                 onChange={(e) => setSearchText(e.target.value)}
               />
-              {searchActive ? null : (
-                <button type="button" onClick={() => setFiltersOpen(true)}>
-                  Filters
-                </button>
-              )}
+              <kbd aria-hidden="true">⌘K</kbd>
             </div>
             {/* While a search runs, its status facet: counts under the text and the other filters. */}
             <StatusFilter
@@ -1447,6 +1466,10 @@ export function App() {
             ) : (
               <HistoryList
                 calls={shownHistory}
+                environmentName={
+                  environments.find((e) => e.id === environmentId)?.name ?? null
+                }
+                onFilters={() => setFiltersOpen(true)}
                 loaded={historyLoaded}
                 statusFiltered={statuses.length > 0}
                 error={historyError}
@@ -2137,10 +2160,6 @@ function useResponses(
 
 // History grouped by request (history-grouping), tagged with the split it was asked for: a list fetched with the other
 // split is never shown. Refetched when History changes, as the strips are.
-type RequestGroupsState = {
-  groups: RequestGroup[] | null;
-  error: string | null;
-};
 // The statuses the selected environment's calls were answered with (history-status-filter), tagged with the
 // environment they were listed for, like the request groups.
 function useStatusCodes(
@@ -2230,16 +2249,6 @@ function useRequestGroups(
     : { groups: null, error: null };
 }
 
-// The text that names a group's key: method, path and, when split, the auth value.
-const groupKeyText = (key: { method: string; path: string; auth?: string }) =>
-  `${key.method} ${key.path}${key.auth === undefined ? '' : `\n${key.auth}`}`;
-const groupText = (g: RequestGroup, splitByAuth: boolean) =>
-  groupKeyText({
-    method: g.method,
-    path: g.path,
-    ...(splitByAuth ? { auth: g.auth?.value ?? '' } : {}),
-  });
-
 // A view preference kept in this browser (history-grouping). localStorage can be blocked or empty: every read and write
 // is guarded, and a stored value that is not one of `allowed` reads as the default.
 function usePreference<T extends string>(
@@ -2271,449 +2280,6 @@ function usePreference<T extends string>(
 
 // The History status filter (history-status-filter): a combo box whose list holds the statuses present, with counts.
 // Several can be selected; none keeps every call. A selected status missing from the options stays listed with 0.
-function StatusFilter({
-  options,
-  error,
-  selected,
-  onChange,
-}: {
-  options: StatusOption[] | null;
-  error: string | null;
-  selected: string[];
-  onChange: (next: string[]) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const [text, setText] = useState('');
-  const [active, setActive] = useState(0);
-  const listId = useId();
-  const labelOf = (value: string) => (value === '' ? 'No response' : value);
-  const all = [
-    ...(options ?? []),
-    ...selected
-      .filter((v) => !(options ?? []).some((o) => o.value === v))
-      .map((v) => ({ value: v, label: labelOf(v), count: 0 })),
-  ].sort((a, b) => byStatus(a.value, b.value));
-  const query = text.trim().toLowerCase();
-  const shown = all.filter((o) => o.label.toLowerCase().includes(query));
-  const activeIndex = Math.min(active, shown.length - 1);
-  const toggle = (value: string) =>
-    onChange(
-      selected.includes(value)
-        ? selected.filter((v) => v !== value)
-        : [...selected, value],
-    );
-  const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      e.preventDefault();
-      if (!open) {
-        setOpen(true);
-        setActive(0);
-      } else {
-        const step = e.key === 'ArrowDown' ? 1 : -1;
-        setActive(Math.max(0, Math.min(shown.length - 1, activeIndex + step)));
-      }
-    } else if (open && (e.key === 'Enter' || (e.key === ' ' && text === ''))) {
-      // Space toggles only while nothing is typed, so "No response" can be typed (code review 4).
-      const option = shown[activeIndex];
-      if (option) {
-        e.preventDefault();
-        toggle(option.value);
-        setText('');
-      }
-    } else if (e.key === 'Escape' && open) {
-      e.preventDefault();
-      close();
-    }
-  };
-  // Text typed to narrow the list goes with it, so the next opening lists every status.
-  const close = () => {
-    setOpen(false);
-    setText('');
-  };
-  const optionId = (value: string) => `${listId}-${value || 'none'}`;
-  const activeOption = open ? shown[activeIndex] : undefined;
-  return (
-    <div
-      className="status-filter"
-      onBlur={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
-          close();
-        }
-      }}
-    >
-      <div className="status-field">
-        {selected.map((value) => (
-          <span key={value || 'none'} className="status-chip">
-            {labelOf(value)}
-            <button
-              type="button"
-              aria-label={`Remove status ${labelOf(value)}`}
-              onClick={() => toggle(value)}
-            >
-              ×
-            </button>
-          </span>
-        ))}
-        <input
-          type="text"
-          role="combobox"
-          aria-label="Filter by status"
-          aria-expanded={open}
-          aria-controls={listId}
-          aria-autocomplete="list"
-          aria-activedescendant={
-            activeOption ? optionId(activeOption.value) : undefined
-          }
-          placeholder={selected.length === 0 ? 'All statuses' : 'Add status…'}
-          value={text}
-          onClick={() => setOpen(true)}
-          onChange={(e) => {
-            setText(e.target.value);
-            setOpen(true);
-            setActive(0);
-          }}
-          onKeyDown={onKeyDown}
-        />
-        {selected.length > 0 ? (
-          <button
-            type="button"
-            className="status-clear"
-            aria-label="Clear status filter"
-            onClick={() => onChange([])}
-          >
-            ×
-          </button>
-        ) : null}
-      </div>
-      {open ? (
-        <ul
-          id={listId}
-          role="listbox"
-          aria-label="Statuses"
-          aria-multiselectable="true"
-          className="status-options"
-        >
-          {shown.map((o, i) => (
-            <li
-              key={o.value || 'none'}
-              id={optionId(o.value)}
-              role="option"
-              aria-selected={selected.includes(o.value)}
-              aria-label={`${o.label} · ${o.count} ${o.count === 1 ? 'call' : 'calls'}`}
-              className={i === activeIndex ? 'active' : undefined}
-              // Keeps the focus in the field, so the list stays open for the next choice.
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => {
-                toggle(o.value);
-                setActive(i);
-              }}
-            >
-              <span className="status-check" aria-hidden="true">
-                {selected.includes(o.value) ? '✓' : ''}
-              </span>
-              <span className="status-label">{o.label}</span>
-              <span className="status-count">{o.count}</span>
-            </li>
-          ))}
-          {shown.length === 0 ? (
-            <li className="empty" aria-hidden="true">
-              {options === null && !error ? 'Loading…' : 'No matching status'}
-            </li>
-          ) : null}
-        </ul>
-      ) : null}
-      {error ? (
-        <p data-testid="status-filter-error" className="error">
-          Statuses could not be loaded: {error}
-        </p>
-      ) : null}
-    </div>
-  );
-}
-
-// A row per call, as the design's History Row: method badge, path with host and time, status with duration. Rows group
-// under the day they were sent. The visible text is split up, so the row's accessible name keeps the whole call.
-function HistoryList({
-  calls,
-  loaded,
-  statusFiltered,
-  error,
-  onOpen,
-  onDelete,
-  grouping,
-  onGrouping,
-  splitByAuth,
-  onSplitByAuth,
-  groups,
-  expandedText,
-  expandedCalls,
-  expandedError,
-  onExpand,
-}: {
-  calls: CallView[];
-  /** The day list was fetched for the environment and statuses selected now. */
-  loaded: boolean;
-  /** A status is selected in the History status filter. */
-  statusFiltered: boolean;
-  error: string | null;
-  onOpen: (sendId: string) => void;
-  onDelete: (call: ReadableCall) => void;
-  grouping: 'request' | 'day';
-  onGrouping: (grouping: 'request' | 'day') => void;
-  splitByAuth: boolean;
-  onSplitByAuth: (on: boolean) => void;
-  groups: RequestGroupsState;
-  /** The expanded group's key text; `''` when none is expanded. */
-  expandedText: string;
-  expandedCalls: ReadableCall[];
-  expandedError: string | null;
-  onExpand: (group: RequestGroup) => void;
-}) {
-  const byRequest = grouping === 'request';
-  // One group per day, in the order days first appear; today is computed once per render (code review of
-  // workspace-shell, 5 and 9).
-  const today = startOfDay(new Date());
-  const days = new Map<string, CallView[]>();
-  for (const call of calls) {
-    const day =
-      call.state === 'unreadable'
-        ? 'Unreadable'
-        : dayLabel(call.send.sentAt, today);
-    days.set(day, [...(days.get(day) ?? []), call]);
-  }
-  // By request, the count is all of history; by day, the calls loaded (history-grouping).
-  const count = byRequest
-    ? (groups.groups ?? []).reduce((sum, g) => sum + g.count, 0)
-    : calls.length;
-  const shownError = byRequest ? (groups.error ?? error) : error;
-  // An expanded group's first call is brought into view when its calls arrive (T2.9).
-  const firstExpanded = useRef<HTMLLIElement>(null);
-  const expandedShown = expandedCalls.length > 0 ? expandedText : '';
-  useEffect(() => {
-    if (expandedShown) {
-      firstExpanded.current?.scrollIntoView({ block: 'nearest' });
-    }
-  }, [expandedShown]);
-  return (
-    <section className="history">
-      <div className="title-row">
-        <h2>History</h2>
-        <span className="count" data-testid="history-count">
-          {count} {count === 1 ? 'call' : 'calls'}
-        </span>
-      </div>
-      <div className="history-controls" data-testid="history-controls">
-        <div className="segment" role="group" aria-label="Group history by">
-          <button
-            type="button"
-            aria-pressed={byRequest}
-            onClick={() => onGrouping('request')}
-          >
-            By request
-          </button>
-          <button
-            type="button"
-            aria-pressed={!byRequest}
-            onClick={() => onGrouping('day')}
-          >
-            By day
-          </button>
-        </div>
-        {byRequest ? (
-          <button
-            type="button"
-            className="strip-toggle"
-            aria-pressed={splitByAuth}
-            onClick={() => onSplitByAuth(!splitByAuth)}
-          >
-            Split by auth
-          </button>
-        ) : null}
-      </div>
-      {shownError ? (
-        <p data-testid="history-error" className="error">
-          History could not be loaded: {shownError}
-        </p>
-      ) : null}
-      {/* Only once the list for this selection is on hand, so a refetch never shows it (history-status-filter). */}
-      {statusFiltered &&
-      !shownError &&
-      (byRequest
-        ? groups.groups !== null && groups.groups.length === 0
-        : loaded && calls.length === 0) ? (
-        <p data-testid="history-status-empty" className="empty">
-          No calls with the selected status
-        </p>
-      ) : null}
-      {byRequest ? (
-        <ol data-testid="history-groups" className="history-list">
-          {(groups.groups ?? []).map((g) => {
-            const text = groupText(g, splitByAuth);
-            const expanded = text === expandedText;
-            const callCount = `${g.count} ${g.count === 1 ? 'call' : 'calls'}`;
-            const auth = splitByAuth ? ` · ${authLabel(g.auth)}` : '';
-            return (
-              <li key={text} className="request-group">
-                <button
-                  type="button"
-                  className="history-row"
-                  aria-expanded={expanded}
-                  aria-label={`${g.method} ${g.path}${auth} — ${callCount}`}
-                  onClick={() => onExpand(g)}
-                >
-                  <MethodBadge method={g.method} />
-                  <span className="row-info">
-                    <span className="path">{g.path}</span>
-                    <span className="meta">
-                      {callCount} · {g.latest.send.sentAt.toLocaleTimeString()}
-                    </span>
-                    {/* The auth on a line of its own, so a long value is cut short rather than wrapped. */}
-                    {splitByAuth ? (
-                      <span className="meta">{authLabel(g.auth)}</span>
-                    ) : null}
-                  </span>
-                  <span className="result">
-                    <span className={`code ${outcomeClass(g.latest)}`}>
-                      {codeText(g.latest)}
-                    </span>
-                  </span>
-                  <span className="group-chevron" aria-hidden="true">
-                    {expanded ? '▾' : '▸'}
-                  </span>
-                </button>
-                {expanded && expandedError ? (
-                  <p data-testid="group-error" className="error">
-                    Calls of this request could not be loaded: {expandedError}
-                  </p>
-                ) : null}
-                {expanded && !expandedError ? (
-                  <ol className="group-calls">
-                    {expandedCalls.map((call, i) => (
-                      <HistoryRow
-                        key={call.send._id}
-                        call={call}
-                        itemRef={i === 0 ? firstExpanded : undefined}
-                        onOpen={onOpen}
-                        onDelete={onDelete}
-                      />
-                    ))}
-                  </ol>
-                ) : null}
-              </li>
-            );
-          })}
-        </ol>
-      ) : (
-        <ol data-testid="history" className="history-list">
-          {[...days].map(([day, dayCalls]) => [
-            <li key={`day-${day}`} className="day" aria-hidden="true">
-              {day}
-            </li>,
-            ...dayCalls.map((call) =>
-              call.state === 'unreadable' ? (
-                <li key={call.id} data-state="unreadable">
-                  Unreadable record {call.id}: {call.error}
-                </li>
-              ) : (
-                <HistoryRow
-                  key={call.send._id}
-                  call={call}
-                  onOpen={onOpen}
-                  onDelete={onDelete}
-                />
-              ),
-            ),
-          ])}
-        </ol>
-      )}
-    </section>
-  );
-}
-
-// One call in History, by day or inside an expanded request group.
-function HistoryRow({
-  call,
-  itemRef,
-  onOpen,
-  onDelete,
-}: {
-  call: ReadableCall;
-  itemRef?: Ref<HTMLLIElement>;
-  onOpen: (sendId: string) => void;
-  onDelete: (call: ReadableCall) => void;
-}) {
-  return (
-    <li ref={itemRef} data-state={call.state}>
-      <button
-        type="button"
-        className="history-row"
-        aria-label={`${call.send.request.method} ${call.send.request.url} — ${outcome(call)} · ${call.send.sentAt.toLocaleString()}`}
-        onClick={() => onOpen(call.send._id)}
-      >
-        <MethodBadge method={call.send.request.method} />
-        <span className="row-info">
-          <span className="path">{pathOf(call.send.request.url)}</span>
-          <span className="meta">
-            {hostOf(call.send.request.url)} ·{' '}
-            {call.send.sentAt.toLocaleTimeString()}
-          </span>
-        </span>
-        <span className="result">
-          <span className={`code ${outcomeClass(call)}`}>{codeText(call)}</span>
-          <span className="duration">{durationText(call)}</span>
-        </span>
-      </button>
-      <button
-        type="button"
-        className="row-delete"
-        aria-label={`Delete ${call.send.request.method} ${call.send.request.url}`}
-        disabled={call.state === 'in-flight'}
-        onClick={() => onDelete(call)}
-      >
-        ×
-      </button>
-    </li>
-  );
-}
-
-function MethodBadge({ method }: { method: string }) {
-  return (
-    <span className={`method-badge method-${method.toLowerCase()}`}>
-      {method}
-    </span>
-  );
-}
-
-const startOfDay = (d: Date) =>
-  new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-
-const dayLabel = (date: Date, today: number) => {
-  const days = Math.round((today - startOfDay(date)) / 86_400_000);
-  if (days === 0) return 'Today';
-  if (days === 1) return 'Yesterday';
-  return date.toLocaleDateString();
-};
-
-const parsedUrl = (url: string) => {
-  try {
-    return new URL(url);
-  } catch {
-    return null;
-  }
-};
-const pathOf = (url: string) => {
-  const u = parsedUrl(url);
-  return u ? `${u.pathname}${u.search}` : url;
-};
-const hostOf = (url: string) => parsedUrl(url)?.host ?? '';
-
-function outcome(call: Exclude<CallView, { state: 'unreadable' }>): string {
-  if (call.state === 'in-flight') return 'in flight';
-  if (call.state === 'interrupted' || !call.completion) return 'interrupted';
-  return 'error' in call.completion
-    ? call.completion.error.code
-    : String(call.completion.response.status);
-}
 
 // Slice 9: the History search's filters. `""` in a list means "none".
 interface Filters {

@@ -134,9 +134,9 @@ test('calls to one method and path are one group over all of history; expanding 
 });
 
 test('Split by auth gives each Authorization value its own group', async () => {
-  await sendTo('/accounts', 200, 'Bearer alpha-token');
-  await sendTo('/accounts', 200, 'Bearer alpha-token');
-  await sendTo('/accounts', 200, 'Bearer beta-token');
+  await sendTo('/accounts', 200, 'Bearer alpha-token-aaaa');
+  await sendTo('/accounts', 200, 'Bearer alpha-token-aaaa');
+  await sendTo('/accounts', 200, 'Bearer beta-token-bbbb');
   await showSidebarTab(testApp.window, 'History');
   await expect(group('GET /accounts')).toHaveAccessibleName(/— 3 calls$/);
 
@@ -146,14 +146,24 @@ test('Split by auth gives each Authorization value its own group', async () => {
   await expect(split).toHaveCount(2);
   await expect(
     groups().getByRole('button', {
-      name: /^GET \/accounts · Authorization: Bearer alpha-token — 2 calls$/,
+      name: /^GET \/accounts · Bearer …aaaa — 2 calls$/,
     }),
   ).toBeVisible();
   await expect(
     groups().getByRole('button', {
-      name: /^GET \/accounts · Authorization: Bearer beta-token — 1 call$/,
+      name: /^GET \/accounts · Bearer …bbbb — 1 call$/,
     }),
   ).toBeVisible();
+  // Groups name the auth by scheme and credential tail only (history-sidebar, carried from response-panel review).
+  await expect(groups()).not.toContainText('alpha-token');
+  // Its calls, once expanded, name the auth the same way (screen 09's compact rows).
+  await groups()
+    .getByRole('button', { name: /^GET \/accounts · Bearer …aaaa — 2 calls$/ })
+    .click();
+  await expect(groups().locator('.group-calls .auth').first()).toHaveText(
+    'Bearer …aaaa',
+  );
+  await expect(groups()).not.toContainText('alpha-token');
   // Calls with no auth header are a group of their own, named so.
   await expect(
     groups().getByRole('button', {
@@ -287,4 +297,16 @@ test('expanding the last group of a long list brings its first call into view', 
     .getByRole('button', { name: /^GET https?:\/\/\S+ — / })
     .first();
   await expect(firstCall).toBeInViewport();
+});
+
+// history-sidebar (screens 01 and 04 hint ⌘K): the shortcut brings up History's search field from another tab.
+test('⌘K or Ctrl+K focuses the History search from any sidebar tab', async () => {
+  const { window } = testApp;
+  await window.getByRole('tab', { name: 'Saved', exact: true }).click();
+  await window.getByLabel('URL').click();
+  await window.keyboard.press('ControlOrMeta+k');
+  await expect(window.getByLabel('Search history')).toBeFocused();
+  await expect(
+    window.getByRole('tab', { name: 'History', exact: true }),
+  ).toHaveAttribute('aria-selected', 'true');
 });

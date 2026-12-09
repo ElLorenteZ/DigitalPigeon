@@ -4,8 +4,10 @@ import type { CallView } from '../../shared/ipc-contract';
 
 export type ReadableCall = Exclude<CallView, { state: 'unreadable' }>;
 
+// A call's id as screen 02's breadcrumb writes it: the first 8 and the last 4 characters (#672e04b1…c3a9). The
+// Recorded chip and the edit banner use the same form, so one call reads the same everywhere.
 export const shortId = (id: string) =>
-  id.length > 12 ? `${id.slice(0, 6)}…${id.slice(-4)}` : id;
+  id.length > 12 ? `${id.slice(0, 8)}…${id.slice(-4)}` : id;
 
 // A long header value shown as its start and end, as the design's Authorization chip does.
 export const abbreviate = (value: string) =>

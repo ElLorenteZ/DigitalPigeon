@@ -306,10 +306,14 @@ export async function showSidebarTab(
   if ((await tab.getAttribute('aria-selected')) !== 'true') await tab.click();
 }
 
-/** Leaves an opened call for the request form, as the "Back to the request" button does. */
+/** The call view's breadcrumb (screen 02); its first crumb is the way back to where the call was opened from. */
+export const breadcrumb = (page: Page): Locator =>
+  page.getByRole('navigation', { name: 'Breadcrumb' });
+
+/** Leaves an opened call for the request form, through the breadcrumb's "History" crumb. */
 export async function showRequest(page: Page): Promise<void> {
-  const back = page.getByRole('button', {
-    name: 'Back to the request',
+  const back = breadcrumb(page).getByRole('button', {
+    name: 'History',
     exact: true,
   });
   if (await back.isVisible()) await back.click();

@@ -18,6 +18,7 @@ import {
   showRequest,
   showSidebarTab,
   type TestApp,
+  breadcrumb,
 } from './support';
 
 let capture: CaptureServer;
@@ -180,7 +181,7 @@ test('Edit of a call shows nothing unsaved, even after a saved request with chan
   await showSidebarTab(window, 'History');
   const history = window.getByTestId('history').getByRole('listitem');
   await history.first().getByRole('button').first().click();
-  await button('Edit').click();
+  await button('Edit & resend').click();
   await expect(window.getByLabel('URL')).toHaveValue(
     `${capture.url}/copy/changed`,
   );
@@ -212,8 +213,10 @@ async function editNewest(path: string) {
   await showSidebarTab(testApp.window, 'History');
   await history().first().getByRole('button').first().click();
   await expect(panel().getByTestId('call-request-line')).toContainText(path);
-  const id = await panel().getByRole('navigation').locator('code').innerText();
-  await panel().getByRole('button', { name: 'Edit', exact: true }).click();
+  const id = await breadcrumb(testApp.window).locator('code').innerText();
+  await panel()
+    .getByRole('button', { name: 'Edit & resend', exact: true })
+    .click();
   await expect(banner()).toBeVisible();
   return id;
 }
@@ -281,7 +284,9 @@ test("a send still in flight when Edit is pressed does not fill the copy's respo
   await expect(panel().getByTestId('call-request-line')).toContainText(
     '/earlier',
   );
-  await panel().getByRole('button', { name: 'Edit', exact: true }).click();
+  await panel()
+    .getByRole('button', { name: 'Edit & resend', exact: true })
+    .click();
   await expect(notSent()).toBeVisible();
 
   for (const res of held.splice(0)) res.end('late');
@@ -306,7 +311,9 @@ test('a Replay after the Edit shows its response under the copy and keeps the ba
   await expect(notSent()).toBeVisible();
 
   await banner().getByRole('button', { name: 'Open the call' }).click();
-  await panel().getByRole('button', { name: 'Replay', exact: true }).click();
+  await panel()
+    .getByRole('button', { name: 'Resend exactly', exact: true })
+    .click();
   await expect(window.getByTestId('result')).toContainText('200');
   await expect(notSent()).toHaveCount(0);
   await expect(banner()).toBeVisible();
@@ -447,7 +454,9 @@ test('saving a copy does not bring back a response that was held off it', async 
     .getByRole('button')
     .first()
     .click();
-  await panel().getByRole('button', { name: 'Edit', exact: true }).click();
+  await panel()
+    .getByRole('button', { name: 'Edit & resend', exact: true })
+    .click();
   for (const res of held.splice(0)) res.end('late');
   await expect(button('Send')).toBeVisible();
   await expect(notSent()).toBeVisible();
@@ -468,7 +477,9 @@ test('the banner follows a copied call that was still in flight to its status', 
     .getByRole('button')
     .first()
     .click();
-  await panel().getByRole('button', { name: 'Edit', exact: true }).click();
+  await panel()
+    .getByRole('button', { name: 'Edit & resend', exact: true })
+    .click();
   await expect(banner()).toContainText('GET /finishing · in flight ·');
 
   for (const res of held.splice(0)) res.end('done');
@@ -542,7 +553,9 @@ test('a send that lands after an Edit copy was saved does not show under the sav
     .getByRole('button')
     .first()
     .click();
-  await panel().getByRole('button', { name: 'Edit', exact: true }).click();
+  await panel()
+    .getByRole('button', { name: 'Edit & resend', exact: true })
+    .click();
   await expect(notSent()).toBeVisible();
   await saveAs(`Saved before landing ${runId()}`);
   await expect(banner()).toHaveCount(0);
@@ -563,7 +576,9 @@ test("a Save keeps no replay's response under the saved request", async () => {
     .getByRole('button')
     .first()
     .click();
-  await panel().getByRole('button', { name: 'Replay', exact: true }).click();
+  await panel()
+    .getByRole('button', { name: 'Resend exactly', exact: true })
+    .click();
   await expect(window.getByTestId('result')).toContainText('200');
   await expect(banner()).toBeVisible();
 
@@ -629,7 +644,9 @@ test("opening a saved request over an Edit copy does not keep a replay's respons
     .getByRole('button')
     .first()
     .click();
-  await panel().getByRole('button', { name: 'Replay', exact: true }).click();
+  await panel()
+    .getByRole('button', { name: 'Resend exactly', exact: true })
+    .click();
   await expect(window.getByTestId('result')).toContainText('200');
 
   await openSaved(name);

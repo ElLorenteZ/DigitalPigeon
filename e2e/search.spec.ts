@@ -9,6 +9,7 @@ import {
 } from '../test-support/capture-server';
 import {
   type TestApp,
+  breadcrumb,
   callOperation,
   launchWithTestDatabase,
   showRequest,
@@ -163,7 +164,9 @@ test('deleting a call opened from the results keeps the results on screen', asyn
     .getByRole('button', { name: /^\S+\/customers$/ })
     .click();
   await expect(window.getByTestId('call-panel')).toBeVisible();
-  await button('Back to the results').click();
+  await breadcrumb(window)
+    .getByRole('button', { name: 'Search results', exact: true })
+    .click();
   await resultRows()
     .first()
     .getByRole('button', { name: /^Delete / })

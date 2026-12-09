@@ -1227,7 +1227,19 @@ button.save.has-changes svg {
   display: none;
 }
 
-.tab-controls .body-view {
+/* call-record (screen 02): the stacked response column puts Pretty / Raw at the right of its BODY label. */
+.label-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.body-controls {
+  margin-left: auto;
+}
+
+.tab-controls .body-view,
+.body-controls .body-view {
   margin: 0;
   padding: 3px;
   gap: 2px;
@@ -1235,7 +1247,8 @@ button.save.has-changes svg {
   border-radius: 7px;
 }
 
-.tab-controls .body-view button {
+.tab-controls .body-view button,
+.body-controls .body-view button {
   font-size: 11px;
   min-height: 22px;
   border-radius: 5px;
@@ -1272,20 +1285,35 @@ button.save.has-changes svg {
 
 .breadcrumb {
   display: flex;
-  align-items: baseline;
-  gap: 8px;
+  align-items: center;
+  gap: 6px;
   color: var(--faint);
   font-size: 12px;
 }
 
-.breadcrumb h2 {
+/* The first crumb is the way back (screen 02): text, not a boxed button. */
+.breadcrumb .crumb {
+  background: transparent;
+  border-color: transparent;
   color: var(--muted);
+  font-size: 12px;
+  padding: 0;
+  min-height: 0;
+}
+
+.breadcrumb .crumb:hover {
+  color: var(--text);
+}
+
+.breadcrumb h2 {
+  margin: 0;
+  color: var(--text);
   font-size: 12px;
   font-weight: 500;
 }
 
 .breadcrumb code {
-  color: var(--faint);
+  color: var(--text);
   font-size: 12px;
 }
 
@@ -1326,14 +1354,6 @@ button.save.has-changes svg {
   background: #f871711f;
 }
 
-.call-sent {
-  display: block;
-  color: var(--faint);
-  font-family: var(--sans);
-  font-size: 12px;
-  margin-top: 4px;
-}
-
 .call-actions {
   display: flex;
   gap: 8px;
@@ -1342,6 +1362,21 @@ button.save.has-changes svg {
 
 .call-actions button {
   min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.call-actions button svg {
+  color: var(--muted);
+}
+
+.call-actions button.danger svg {
+  color: var(--err);
+}
+
+.call-actions button.primary svg {
+  color: inherit;
 }
 
 .chips {
@@ -1351,6 +1386,9 @@ button.save.has-changes svg {
 }
 
 .chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   border: 1px solid var(--border-strong);
   border-radius: 20px;
   color: var(--muted);
@@ -1358,12 +1396,28 @@ button.save.has-changes svg {
   padding: 3px 10px;
 }
 
+.chip.state-completed svg {
+  color: var(--ok);
+}
+
+.chip.state-interrupted svg {
+  color: var(--warn);
+}
+
 .chip.mono,
 .mono {
   font-family: var(--mono);
 }
 
+.immutable-note svg {
+  flex-shrink: 0;
+  color: var(--violet);
+}
+
 .immutable-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin: 0;
   background: #a78bfa14;
   border: 1px solid #a78bfa40;

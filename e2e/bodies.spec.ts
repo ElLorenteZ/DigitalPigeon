@@ -109,7 +109,7 @@ test('T2.7 — a call with a body can be opened, replayed and edited, and the or
   await expect(panel().getByTestId('response-body-view')).toHaveCount(0);
   await expectBodyText(panel().getByTestId('response-body'), 'json response');
 
-  await button('Replay').click();
+  await button('Resend exactly').click();
   await expect.poll(() => capture.requests.length).toBe(2);
   expect(capture.requests[1]?.body).toEqual(capture.requests[0]?.body);
   expect(capture.requests[0]?.body.toString()).toBe('{"item":"é"}');
@@ -118,7 +118,7 @@ test('T2.7 — a call with a body can be opened, replayed and edited, and the or
   );
 
   await showCall(testApp.window);
-  await button('Edit').click();
+  await button('Edit & resend').click();
   await expectFormBody(window, '{"item":"é"}');
   await expect(bodyTypeButton(window, 'json')).toHaveAttribute(
     'aria-pressed',
@@ -170,7 +170,7 @@ test('a Form body typed through rows arrives encoded, and loads back as rows', a
     panel().getByTestId('call-request-body'),
     'a+b=1%262%3D%C3%A9',
   );
-  await button('Edit').click();
+  await button('Edit & resend').click();
   await expect(window.getByLabel('Form field value 1')).toHaveValue('1&2=é');
 });
 
@@ -452,14 +452,14 @@ test('a large typed body pages in the panel, replays the same bytes, and Edit an
     panel().getByTestId('call-request-body-remaining'),
   ).toHaveAttribute('data-remaining', String(MIB + 4));
 
-  await button('Replay').click();
+  await button('Resend exactly').click();
   await expect.poll(() => capture.requests.length).toBe(2);
   expect(
     capture.requests[1]?.body.equals(capture.requests[0]?.body as Buffer),
   ).toBe(true);
 
   await showCall(testApp.window);
-  await button('Edit').click();
+  await button('Edit & resend').click();
   const editError = panel().getByTestId('call-edit-error');
   await expect(editError).toContainText('too large to edit');
   await expect(editError).toBeInViewport();
@@ -469,7 +469,7 @@ test('a large typed body pages in the panel, replays the same bytes, and Edit an
   );
 
   await showCall(testApp.window);
-  await button('Copy call as curl').click();
+  await button('Copy as curl').click();
   const curlError = panel().getByTestId('call-curl-error');
   await expect(curlError).toContainText('too long for a shell command');
   await expect(curlError).toBeInViewport();

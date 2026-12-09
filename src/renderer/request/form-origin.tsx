@@ -10,9 +10,7 @@ import {
 } from 'lucide-react';
 import type { CallOrigin, TemplateOrigin } from './form-state';
 import { sentText, templateTrail } from './form-state';
-
-const shortId = (id: string) =>
-  id.length > 12 ? `${id.slice(0, 6)}…${id.slice(-4)}` : id;
+import { shortId } from '../response/call-text';
 
 export function EditBanner({
   origin,

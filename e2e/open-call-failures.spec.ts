@@ -9,6 +9,7 @@ import {
   startCaptureServer,
 } from '../test-support/capture-server';
 import {
+  breadcrumb,
   expectBodyText,
   gate,
   launchWithTestDatabase,
@@ -112,6 +113,15 @@ test.describe('a failed open does not leave the previous call acting as the open
       await row(1).click();
       await expect(testApp.window.getByTestId('open-error')).toBeVisible();
       await expect(testApp.window.getByTestId('call-panel')).toHaveCount(0);
+      // call-record: with no call to show, the breadcrumb still leads back to the request (plan revision 1).
+      const back = breadcrumb(testApp.window).getByRole('button', {
+        name: 'History',
+        exact: true,
+      });
+      await expect(back).toBeVisible();
+      await expect(breadcrumb(testApp.window)).not.toContainText('#');
+      await back.click();
+      await expect(testApp.window.getByLabel('URL')).toBeVisible();
     });
   }
 });

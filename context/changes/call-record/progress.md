@@ -1,0 +1,191 @@
+---
+change_id: call-record
+produced-by: lz-build
+plan: plan.md
+updated: 2026-12-09
+---
+
+# Progress: Restyle the call record as screen 02
+
+## Phase 1 — `CallPanel` and its helpers live in `src/renderer/call/`
+
+- **Executor:** lz-build
+- **Status:** done
+- **Started:** 2026-12-09
+- **Finished:** 2026-12-09
+
+**Changed:** `src/renderer/call/call-panel.tsx` (`CallPanel`, `stateText`, `Opened`), `src/renderer/call/curl-view.tsx`
+(`CurlView`, `CurlOutcome`; the workspace's curl export imports it too). `app.tsx` 3,874 → 3,643 lines; imports the
+move left unused removed. No spec in the diff.
+
+**Verification**
+
+```
+$ npm run typecheck && npm run lint && npm run test:unit
+      Tests  563 passed (563)
+$ npm run test:e2e
+  172 passed (2.0m)
+$ rg -l "from '\.\./app'" src/renderer/call
+(no output; exit 1)
+$ git diff --stat main -- e2e
+(no output)
+```
+
+PASS.
+
+**Drift:** none.
+
+## Phase 2 — Header as screen 02
+
+- **Executor:** lz-e2e
+- **Status:** done
+- **Started:** 2026-12-09
+- **Finished:** 2026-12-09
+
+**Risks:** a user who opens a call cannot get back to what they typed (the back button is removed); a failed open
+strands the user in the call view; the auth chip shows the head of a credential.
+
+**Changed**
+- `app.tsx` `.call-view`: the `.back` button is replaced by the crumb row (`nav` "Breadcrumb": a "History" or "Search
+  results" button, chevron, `Call #<shortId>`), drawn with or without a call (plan D1, revision 1).
+- `call/call-panel.tsx`: request line without the sent time; chips with icons in screen 02's order (status, state,
+  duration via `msText`, `Sent <date>`, `Immutable record`, `env: <name>` with the base address as `title`, saved
+  request, auth via `authKey`, `data-testid="call-auth"`); actions "Delete", "Copy as curl", "Edit & resend",
+  "Resend exactly" with icons (D2).
+- `response/call-text.ts`: `shortId` 8 + 4 (D3), unit test; `request/form-origin.tsx` imports it.
+- `index.css`: crumb, chips and action buttons.
+- Specs ported: `support.ts` (`breadcrumb`, `showRequest` via the crumb), action names in 9 specs, `call-environment`
+  text and `title` (6 assertions), breadcrumb locators (`responses`, `request-header`, `panel-actions`, `replay`),
+  `search.spec.ts` way back. `shell.spec.ts` way-back scenario rewritten; new auth chip scenario;
+  `open-call-failures.spec.ts` asserts the crumb after a failed open.
+
+**Verification**
+
+```
+$ npx playwright test e2e/shell.spec.ts e2e/panel-actions.spec.ts e2e/replay.spec.ts e2e/request-header.spec.ts \
+    e2e/responses.spec.ts e2e/open-call-failures.spec.ts e2e/search.spec.ts e2e/environments.spec.ts \
+    e2e/saved-requests.spec.ts
+  88 passed (56.0s)
+$ npx playwright test e2e/open-call-failures.spec.ts e2e/shell.spec.ts --repeat-each=3
+  42 passed (13.2s)
+```
+
+Red runs:
+
+```
+A — crumb onClick does nothing:
+    Error: expect(locator).toBeHidden() failed
+    > 120 |   await expect(window.getByTestId('call-panel')).toBeHidden();
+B — crumb row drawn only with a call:
+    Error: expect(locator).toBeVisible() failed
+    > 121 |       await expect(back).toBeVisible();
+C — auth chip as `header: value.slice(0, 12)…value.slice(-4)`:
+    Expected: "Authorization: Bearer …a91f"
+    Received: "Authorization: Bearer eyJhb…a91f"
+```
+
+The first full e2e run had 12 failures, all locators: the `Call` heading and breadcrumb now sit outside `call-panel`,
+the id lost its `#` prefix to a space inside `<code>`, and the new auth scenario left the request on its Headers tab.
+Fixed in code (`#` inside `<code>`) and specs. The full suite runs again in Phase 5.
+
+PASS.
+
+**Drift:** decision — the environment chip reads `env: <name>` as screen 02 draws and keeps the base address as its
+`title` (not in the plan), so the recorded address stays checkable.
+
+## Phase 3 — Other responses label and hint
+
+- **Executor:** lz-e2e
+- **Status:** done
+- **Started:** 2026-12-09
+- **Finished:** 2026-12-09
+
+**Changed:** `call/call-panel.tsx` — the other responses label names a split's auth through `authKey` (was
+`authLabel`, which showed `Authorization: Bearer A`); the hint carries the `info` icon. `index.css` — hint layout.
+`e2e/responses.spec.ts` Split by auth scenario asserts `Other responses to GET /split-by-auth · Bearer …` and no
+`Bearer A`.
+
+**Verification**
+
+```
+$ npx playwright test e2e/responses.spec.ts -g "Split by auth"
+  1 passed (2.2s)
+red — label as `header: value`:
+    Expected substring: "Other responses to GET /split-by-auth · Bearer …"
+    Received string:    "Other responses to GET /split-by-auth · Authorization: Bearer A2011:35:30 PM1 ms"
+$ npx playwright test e2e/responses.spec.ts e2e/environment-history.spec.ts --repeat-each=3
+  48 passed (24.7s)
+```
+
+PASS.
+
+**Drift:** none.
+
+## Phase 4 — Response column stacked
+
+- **Executor:** lz-e2e
+- **Status:** done
+- **Started:** 2026-12-09
+- **Finished:** 2026-12-09
+
+**Risk:** in the record, the response body or headers sit behind a tab, so a tab left open on one call hides the
+next call's body.
+
+**Changed:** `response/completion-view.tsx` — `layout: 'tabs' | 'stacked'`; `'stacked'` draws "Headers · n", the
+header table, then a "Body" label row with Pretty / Raw in a `.body-controls` slot (the same `controls` portal as the
+workspace tab row), then the body. `call/call-panel.tsx` passes `layout="stacked"`. `index.css` — `.label-row`,
+`.body-controls`. `e2e/shell.spec.ts` — the tab-carryover scenario is replaced by "each call opened shows its response
+headers and body together, with Pretty / Raw beside the body".
+
+**Verification**
+
+```
+$ npx playwright test e2e/shell.spec.ts -g "headers and body together" --repeat-each=3
+  3 passed (4.8s)
+red — record passes layout="tabs":
+    Error: expect(locator).toHaveCount(expected) failed
+    Expected: 0
+    Received: 1
+    > 272 |     await expect(panel.getByRole('tablist', { name: 'Response' })).toHaveCount(
+```
+
+The first green runs failed on the expected body text: the JSON body is pretty-printed over three lines. The scenario
+now expects the formatted text.
+
+PASS.
+
+**Drift:** none.
+
+## Phase 5 — Screen 02 beside the app; all gates
+
+- **Executor:** lz-build
+- **Status:** done
+- **Started:** 2026-12-09
+- **Finished:** 2026-12-09
+
+**Changed:** `shot-call-record.png` (throwaway spec on the test database, 1440 × 900, deleted after) and
+`design-02-call-record.png` (Pencil export of `aJeTB > WAjul`) in this folder. `test-strategy.md` T2.10 cell and a
+revision line.
+
+**Verification**
+
+```
+$ npm run typecheck && npm run lint && npx oxfmt --check src e2e
+(0 errors, 0 warnings; All matched files use the correct format.)
+$ npm run test:unit
+      Tests  564 passed (564)
+$ npm run test:integration
+      Tests  449 passed (449)
+$ npm run test:e2e
+  173 passed (2.1m)
+$ LC_ALL=C grep -rln $'\xef\xbb\xbf' src e2e test-support
+(no output; exit 1)
+```
+
+Screenshot against the design: breadcrumb, request line, chip row, actions, other responses, hint and the two panels
+follow screen 02. Differences: the design's panels share one height; the app's request panel ends at its content.
+Alignment judgement is the author's (M3 exit criterion 1).
+
+PASS.
+
+**Drift:** none.

@@ -64,7 +64,7 @@ let held = gate();
 
 const stubGetCall = (replies: Reply[]) => {
   held = gate();
-  return stubOperation(testApp.window, channels.getCall, async () => {
+  return stubOperation(testApp.window, channels.getCall, async (input) => {
     const reply = replies.shift() as Reply;
     if ('rejected' in reply) throw new Error(reply.rejected);
     if ('failed' in reply) return { ok: false, message: reply.failed };
@@ -75,7 +75,8 @@ const stubGetCall = (replies: Reply[]) => {
         state: 'completed',
         completion: null,
         send: {
-          _id: reply.call,
+          // The id asked for, so the app's checks that compare the shown call with a History row's id hold.
+          _id: typeof input === 'string' ? input : reply.call,
           schemaVersion: 1,
           sentAt: new Date(),
           request: {
@@ -172,6 +173,55 @@ test("while a call loads, the breadcrumb names it and the previous call's panel 
   await settle(testApp.window);
   await expect(requestLine()).toContainText('http://loading.test/');
   await expect(id).not.toHaveText(shownId);
+});
+
+// call-record code review 3: a delete while a call loads acts on the right call. Each delete is undone, so the
+// History rows the next scenarios click stay where they were.
+const deleteRow = (index: number) =>
+  testApp.window
+    .getByTestId('history')
+    .getByRole('listitem')
+    .nth(index)
+    .getByRole('button', { name: /^Delete / })
+    .click();
+const undo = () =>
+  testApp.window.getByRole('button', { name: 'Undo', exact: true }).click();
+
+test('a call deleted while it loads does not open when its answer arrives', async () => {
+  await stubGetCall([
+    { call: 'http://shown.test/' },
+    { call: 'http://deleted.test/', hold: true },
+  ]);
+  await row(0).click();
+  await expect(requestLine()).toContainText('http://shown.test/');
+  await row(1).click();
+  await expect(testApp.window.getByTestId('open-status')).toBeVisible();
+
+  await deleteRow(1);
+  held.release();
+  await settle(testApp.window);
+  await expect(testApp.window.getByTestId('call-panel')).toHaveCount(0);
+  await expect(testApp.window.getByLabel('URL')).toBeVisible();
+  await undo();
+});
+
+test('deleting the call shown before, while the next one loads, keeps the call view on the next one', async () => {
+  await stubGetCall([
+    { call: 'http://before.test/' },
+    { call: 'http://next.test/', hold: true },
+  ]);
+  await row(0).click();
+  await expect(requestLine()).toContainText('http://before.test/');
+  await row(1).click();
+  await expect(testApp.window.getByTestId('open-status')).toBeVisible();
+
+  await deleteRow(0);
+  await expect(testApp.window.getByTestId('open-status')).toBeVisible();
+  held.release();
+  await settle(testApp.window);
+  await expect(requestLine()).toContainText('http://next.test/');
+  await undo();
+  await showRequest(testApp.window);
 });
 
 test('a page read for a body no longer shown is ignored', async () => {

@@ -257,3 +257,36 @@ $ npx playwright test   (third run)                   173 passed, 1 failed (7.1m
 
 The failures are attributed to the machine's load, not to this change: `openPending` is set and cleared only in
 `openCall`, and `latestOpen` has no other writer (`rg latestOpen src/renderer/app.tsx`).
+
+## Code review fixes — pass 3 (2026-12-09)
+
+`/code-review main...call-record` after pass 2's fixes: 4 findings.
+
+1. Deleting the call shown before, while the next loads, leaves the call view — **fixed**: `openCall` clears
+   `opened` when it starts.
+2. (pre-existing) A call deleted while it loads opens when its answer arrives — **fixed**: `deleteLater` also matches
+   `openingId`, and drops the load (`latestOpen` bumped, `openPending` cleared).
+3. Crumb label "History" — **accept** (as passes 1 and 2).
+4. In-flight record says "No response was recorded" — **fixed**: "Waiting for the response…".
+
+`open-call-failures.spec.ts`: two scenarios ("a call deleted while it loads does not open…", "deleting the call shown
+before, while the next one loads, keeps the call view on the next one"); the get-call stub now returns the id asked
+for, so the app's id comparisons hold in the stubbed scenarios (with the stub's own id, red run 2 passed).
+
+```
+$ npx playwright test e2e/open-call-failures.spec.ts --repeat-each=3
+  21 passed (8.1s)
+red 1 — deleteLater matches `opened` only:
+    Expected: 0
+    Received: 1
+    > 203 |   await expect(testApp.window.getByTestId('call-panel')).toHaveCount(0);
+red 2 — `opened` kept while the next call loads:
+    Error: expect(locator).toBeVisible() failed
+    > 219 |   await expect(testApp.window.getByTestId('open-status')).toBeVisible();
+$ npm run test:unit
+      Tests  564 passed (564)
+$ npm run test:e2e
+  176 passed (2.0m)
+```
+
+No review pass has run on pass 3's fixes (author's session instruction: no stops; recorded in `review.md`).

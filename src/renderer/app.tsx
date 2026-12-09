@@ -807,6 +807,9 @@ export function App() {
     setView('call');
     setOpeningId(sendId);
     setOpenPending(true);
+    // The previous call stops being the opened one now, not when the answer comes: a delete meanwhile must not treat
+    // it as the call on screen (call-record code review 3).
+    setOpened(null);
     setOpenedCurl(null);
     setEditError(null);
     setOpenError(null);
@@ -988,8 +991,13 @@ export function App() {
       ...current.filter((t) => t.sendId !== sendId),
       { sendId, label },
     ]);
-    if (opened?.send._id === sendId) {
+    // The call on screen, or the one loading into the call view (call-record code review 3): a load in progress is
+    // dropped, so a call being deleted does not open after its answer arrives.
+    if (opened?.send._id === sendId || openingId === sendId) {
+      latestOpen.current += 1;
+      setOpenPending(false);
       setOpened(null);
+      setOpeningId(null);
       // Only the call view leaves; the results stay (code review of history-search, 2).
       if (view === 'call') setView(callReturn);
     }

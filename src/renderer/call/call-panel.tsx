@@ -244,7 +244,11 @@ export function CallPanel({
               />
             </>
           ) : (
-            <p className="empty">No response was recorded</p>
+            <p className="empty">
+              {call.state === 'in-flight'
+                ? 'Waiting for the response…'
+                : 'No response was recorded'}
+            </p>
           )}
         </div>
       </div>

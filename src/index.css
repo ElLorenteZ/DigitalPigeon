@@ -1748,7 +1748,8 @@ button.save.has-changes svg {
   color: var(--text);
 }
 
-.responses-strip .strip-toggle {
+.responses-strip .strip-toggle,
+.history-controls .switch-toggle {
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -1758,12 +1759,14 @@ button.save.has-changes svg {
   background: transparent;
 }
 
-.responses-strip .strip-toggle:hover:not(:disabled) {
+.responses-strip .strip-toggle:hover:not(:disabled),
+.history-controls .switch-toggle:hover:not(:disabled) {
   background: transparent;
   color: var(--text);
 }
 
-.responses-strip .strip-toggle .switch {
+.responses-strip .strip-toggle .switch,
+.history-controls .switch-toggle .switch {
   display: inline-flex;
   width: 28px;
   height: 16px;
@@ -1772,7 +1775,8 @@ button.save.has-changes svg {
   background: var(--border-strong);
 }
 
-.responses-strip .strip-toggle .knob {
+.responses-strip .strip-toggle .knob,
+.history-controls .switch-toggle .knob {
   width: 12px;
   height: 12px;
   border-radius: 50%;
@@ -1780,11 +1784,13 @@ button.save.has-changes svg {
   transition: transform 0.12s;
 }
 
-.responses-strip .strip-toggle[aria-pressed='true'] .switch {
+.responses-strip .strip-toggle[aria-pressed='true'] .switch,
+.history-controls .switch-toggle[aria-pressed='true'] .switch {
   background: var(--accent);
 }
 
-.responses-strip .strip-toggle[aria-pressed='true'] .knob {
+.responses-strip .strip-toggle[aria-pressed='true'] .knob,
+.history-controls .switch-toggle[aria-pressed='true'] .knob {
   background: #06221c;
   transform: translateX(12px);
 }
@@ -1857,8 +1863,7 @@ button.save.has-changes svg {
 }
 
 /* A gutter on the right of every row for its × (a call) or chevron (a group), so neither sits on the status code. */
-.history-list li[data-state] > .history-row,
-.request-group > .history-row {
+.history-list li[data-state] > .history-row {
   padding-right: 36px;
 }
 
@@ -1936,15 +1941,47 @@ button.danger {
 }
 
 /* History search (slice 9, screen 04). */
+/* Screens 01 and 09: the search field with its icon and the ⌘K hint (history-sidebar). */
 .search-box {
   display: flex;
-  gap: 6px;
-  padding: 0 6px 10px;
+  align-items: center;
+  gap: 8px;
+  margin: 0 6px 10px;
+  padding: 0 10px;
+  background: var(--raised);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.search-box:focus-within {
+  border-color: var(--accent);
+}
+
+.search-box svg {
+  color: var(--faint);
+  flex-shrink: 0;
 }
 
 .search-box input {
   flex: 1;
   min-width: 0;
+  border: none;
+  background: transparent;
+  padding-left: 0;
+  padding-right: 0;
+}
+
+.search-box input:focus {
+  outline: none;
+}
+
+.search-box kbd {
+  color: var(--faint);
+  font-family: var(--mono);
+  font-size: 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  padding: 1px 5px;
 }
 
 /* History status filter (history-status-filter): a combo box with chips; its list opens in the flow, below it. */
@@ -1959,12 +1996,27 @@ button.danger {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
+  padding: 4px 10px;
+  background: var(--raised);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.status-field:focus-within {
+  border-color: var(--accent);
 }
 
 .status-field input {
   flex: 1;
   min-width: 90px;
+  border: none;
+  background: transparent;
+  padding-left: 0;
+}
+
+.status-field input:focus {
+  outline: none;
 }
 
 .status-chip {
@@ -2408,9 +2460,14 @@ button.link {
    calls indented under it. */
 .history-controls {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   padding: 0 6px 10px;
+}
+
+.history-controls .segment button {
+  white-space: nowrap;
 }
 
 .history-controls .segment {
@@ -2428,12 +2485,9 @@ button.link {
 }
 
 .group-chevron {
-  position: absolute;
-  top: 50%;
-  right: 12px;
-  transform: translateY(-50%);
+  display: inline-flex;
   color: var(--faint);
-  font-size: 12px;
+  flex-shrink: 0;
 }
 
 .group-calls {
@@ -2803,4 +2857,97 @@ button.link {
 
 .environments-dialog .dialog-error {
   margin: 0 0 12px;
+}
+
+/* History, screens 01 and 09 (history-sidebar). */
+.title-row .title-filters {
+  margin-left: auto;
+}
+
+.history-summary {
+  margin-left: auto;
+  color: var(--faint);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.segment button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.status-field .status-icon {
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.status-field .status-label {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.group-count {
+  display: inline-block;
+  margin-top: 2px;
+  padding: 0 6px;
+  border-radius: 8px;
+  background: var(--raised);
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 10px;
+}
+
+.group-calls .history-row {
+  display: grid;
+  grid-template-columns: 8px auto auto 1fr auto;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
+.group-calls .history-row .time,
+.group-calls .history-row .auth {
+  color: var(--muted);
+}
+
+.group-calls .history-row .auth {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.group-calls .history-row .duration {
+  color: var(--faint);
+}
+
+.call-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ok);
+}
+
+.call-dot.warn {
+  background: var(--warn);
+}
+
+.call-dot.err {
+  background: var(--err);
+}
+
+.call-dot.info {
+  background: var(--info);
+}
+
+.call-dot.faint {
+  background: var(--faint);
+}
+
+/* An expanded group's calls are one compact line each (screen 09). */
+.group-calls .history-row {
+  min-height: 0;
+  padding-top: 6px;
+  padding-bottom: 6px;
 }

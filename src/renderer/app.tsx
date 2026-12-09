@@ -1,6 +1,14 @@
 // Renderer: request form, response view, history list, database status.
 // Request and response bodies are untrusted input: rendered as text only, never as HTML (AGENTS.md).
-import { ChevronRight, Search } from 'lucide-react';
+import {
+  ChevronRight,
+  Database,
+  Hourglass,
+  Search,
+  ServerOff,
+  Settings2,
+} from 'lucide-react';
+import { StateNotice } from './state-notice';
 import { RequestForm } from './request/request-form';
 import { ImportDialog, TemplatesTree } from './templates/templates-view';
 import {
@@ -1610,6 +1618,12 @@ export function App() {
               />
               <CurlView testId="form-curl" outcome={formCurl} />
             </div>
+            <SystemNotice status={status} />
+            {inFlight && !notSent ? (
+              <InFlightNotice
+                recorded={shownHistory.some((c) => c.state === 'in-flight')}
+              />
+            ) : null}
             <div ref={resultRegion}>
               {notSent ? (
                 <NotSentPanel />
@@ -1845,6 +1859,77 @@ function Logo() {
         strokeWidth="19"
       />
     </svg>
+  );
+}
+
+// Screens 03 and 11: why sending is unavailable, above the response (system-states). The status bar keeps its line.
+function SystemNotice({ status }: { status: StatusView | null }) {
+  if (status?.status === 'unreachable') {
+    return (
+      <StateNotice
+        tone="err"
+        icon={ServerOff}
+        lead="Nothing can be sent from this tab"
+        testId="system-notice"
+      >
+        Start the server again and open the address it prints (or your bookmark
+        with ?token=). Calls already recorded are safe in the database.
+      </StateNotice>
+    );
+  }
+  if (status?.status === 'down') {
+    return (
+      <StateNotice
+        tone="warn"
+        icon={Database}
+        lead="Sending is paused — nothing could be recorded"
+        testId="system-notice"
+      >
+        Start the database with docker compose up -d. DigitalPigeon retries
+        automatically.
+      </StateNotice>
+    );
+  }
+  if (status?.status === 'not-configured') {
+    return (
+      <StateNotice
+        tone="warn"
+        icon={Settings2}
+        lead="Send stays disabled until the database is configured"
+        testId="system-notice"
+      >
+        Set MONGO_ROOT_USER and MONGO_ROOT_PASSWORD, or write user and password
+        to config.json in DigitalPigeon&apos;s data folder.
+      </StateNotice>
+    );
+  }
+  return null;
+}
+
+// Screen 03, "Request in flight": how long the send has waited, and that History already holds it.
+function InFlightNotice({ recorded }: { recorded: boolean }) {
+  const [started] = useState(() => Date.now());
+  const [now, setNow] = useState(started);
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 100);
+    return () => window.clearInterval(timer);
+  }, []);
+  return (
+    <div data-testid="in-flight">
+      <p className="waiting">
+        Waiting for response… {((now - started) / 1000).toFixed(1)} s
+      </p>
+      {/* Only once History lists a call in flight: a send refused before recording never claims it (code review 1). */}
+      {recorded ? (
+        <StateNotice
+          tone="info"
+          icon={Hourglass}
+          lead="Already in History as “in flight”"
+        >
+          If the app closes now, the call stays as an interrupted record.
+        </StateNotice>
+      ) : null}
+    </div>
   );
 }
 

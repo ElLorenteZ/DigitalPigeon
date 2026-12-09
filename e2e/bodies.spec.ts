@@ -383,6 +383,8 @@ test('a 17 MiB response can be read to its end with Load more', async () => {
     String(body.length - MIB),
   );
   await expect(text).toHaveAttribute('data-loaded-chars', String(MIB));
+  // system-states (screen 03, "Large body, paged"): how much is shown, and that the rest is stored.
+  await expect(remaining).toContainText(/^Showing .+ of .+ · stored in full/);
   expect((await bodyEdge(testApp.window, text, 'start')).slice(0, 12)).toBe(
     start,
   );

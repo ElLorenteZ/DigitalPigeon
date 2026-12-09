@@ -2,12 +2,14 @@ import {
   Braces,
   ChevronDown,
   FileCode,
+  FileX,
   Folder,
   RefreshCw,
   Search,
   Upload,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { StateNotice } from '../state-notice';
 import {
   type ParsedSpec,
   groupOperations,
@@ -337,6 +339,21 @@ export function ImportDialog({
           ))}
         </div>
         <p className="label">File</p>
+        {/* Screen 03, "Spec could not be read": the parser's reason, and that nothing was imported (system-states). */}
+        {file?.error ? (
+          <StateNotice
+            tone="err"
+            icon={FileX}
+            lead={
+              file.error === 'The file could not be read'
+                ? 'The file could not be read — nothing was imported'
+                : `Not a valid ${kind === 'wsdl' ? 'WSDL' : 'OpenAPI file'} — nothing was imported`
+            }
+            role="alert"
+          >
+            {file.error} Fix the file and import again.
+          </StateNotice>
+        ) : null}
         <div className={`file-box${file?.spec || file?.wsdl ? ' chosen' : ''}`}>
           <div className="file-info">
             <span className="mono">{file?.name ?? 'No file chosen'}</span>
@@ -354,11 +371,6 @@ export function ImportDialog({
               <span className="muted">
                 WSDL · {file.wsdl.title} · {file.wsdl.ports.length} ports ·{' '}
                 {count} operations
-              </span>
-            ) : null}
-            {file?.error ? (
-              <span className="error" role="alert">
-                {file.error}
               </span>
             ) : null}
           </div>
@@ -443,9 +455,14 @@ export function ImportDialog({
           </p>
         ) : null}
         {importError ? (
-          <p className="error" role="alert">
+          <StateNotice
+            tone="err"
+            icon={FileX}
+            lead="Import failed — nothing was imported"
+            role="alert"
+          >
             {importError}
-          </p>
+          </StateNotice>
         ) : null}
         <div className="dialog-footer">
           <span className="muted">

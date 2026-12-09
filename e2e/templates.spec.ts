@@ -200,6 +200,10 @@ test('an invalid file says where it failed and cannot be generated', async () =>
       buffer: Buffer.from('{\n  "openapi": "3.0.0",\n  "paths": {,}\n}'),
     });
   await expect(dialog().getByRole('alert')).toContainText('line 3, column 13');
+  // system-states (screen 03, "Spec could not be read").
+  await expect(dialog().getByRole('alert')).toContainText(
+    'nothing was imported',
+  );
   await expect(
     dialog().getByRole('button', { name: /^(Generate|Update) / }),
   ).toBeDisabled();

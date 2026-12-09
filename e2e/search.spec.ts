@@ -92,6 +92,8 @@ test('text and a method narrow the results, each option shows its count, and Cle
 test('an empty result says so and offers to clear the filters', async () => {
   await searchBox().fill('nothing-is-called-this');
   await expect(results()).toContainText('No calls match');
+  // system-states (screen 03, "No calls match the filters").
+  await expect(results()).toContainText('Nothing here yet');
   await results().getByRole('button', { name: 'Clear filters' }).click();
   await expect(results()).toBeHidden();
 });

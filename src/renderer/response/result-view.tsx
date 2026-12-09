@@ -1,3 +1,5 @@
+import { DatabaseZap } from 'lucide-react';
+import { StateNotice } from '../state-notice';
 import type { ReactNode } from 'react';
 import type { CompletionDoc, SendDoc } from '../../core/call-schema';
 import type { SendResult } from '../../shared/ipc-contract';
@@ -21,12 +23,19 @@ export function ResultView({
   if (!result.ok) {
     return (
       <section data-testid="result" className="error">
-        <p>
-          {result.error.kind === 'not-recorded'
-            ? 'Response received but NOT recorded'
-            : 'Not sent'}
-          : {result.error.message}
-        </p>
+        {result.error.kind === 'not-recorded' ? (
+          <StateNotice
+            tone="err"
+            icon={DatabaseZap}
+            lead="Response received but NOT recorded"
+            testId="not-recorded"
+          >
+            The response is shown below, but it could not be stored: in History
+            the call stays without a response, as an interrupted record.
+          </StateNotice>
+        ) : (
+          <p>Not sent: {result.error.message}</p>
+        )}
         {result.completion ? (
           <CompletionView
             key={result.completion._id}

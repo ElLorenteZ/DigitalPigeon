@@ -46,16 +46,54 @@ export function CompletionView({
   const [controls, setControls] = useState<HTMLElement | null>(null);
   const duration = msText(completion.durationMs);
   if ('error' in completion) {
+    // A network error (ERR) is recorded too: it shows the Recorded chip and, in the workspace, the request it sent
+    // (system-states, carried from response-panel code review).
     return (
       <div className="response">
         <div className="response-header">
           {heading ? <h2>Response</h2> : null}
           <span className="status-pill err">{completion.error.code}</span>
+          <span className="spacer" />
+          {recorded && layout === 'tabs' ? (
+            <span className="recorded-chip" data-testid="response-recorded">
+              <Lock size={12} aria-hidden="true" />
+              Recorded · {completion.completedAt.toLocaleString()}
+              {recordId === undefined ? null : (
+                <span className="record-id">#{shortId(recordId)}</span>
+              )}
+            </span>
+          ) : null}
         </div>
         {strip}
         <p data-testid="response-error">
           {completion.error.code}: {completion.error.message} ({duration})
         </p>
+        {request && layout === 'tabs' ? (
+          <>
+            {/* One section, so a disclosure rather than a lone tab (code review 1). */}
+            <button
+              type="button"
+              className="secondary"
+              aria-expanded={tab === 'request'}
+              onClick={() => {
+                setTab(tab === 'request' ? 'body' : 'request');
+                setRequestShown(true);
+              }}
+            >
+              Request as sent{' '}
+              <span className="count">{request.headers.length}</span>
+            </button>
+            {requestShown ? (
+              <div
+                role="region"
+                aria-label="Request as sent"
+                hidden={tab !== 'request'}
+              >
+                <RequestAsSent request={request} testIdPrefix="sent-request" />
+              </div>
+            ) : null}
+          </>
+        ) : null}
       </div>
     );
   }

@@ -115,7 +115,11 @@ test('save, find, open, save over, save as new, send with a link back, and delet
   await window.getByLabel('Saved request name').fill('Get orders');
   await button('Save').click();
   await showSidebarTab(testApp.window, 'Saved');
-  await expect(saved()).toHaveText([`Get orders — GET ${url}Delete`]);
+  // Each row is named by its open button: "<name> — <method> <URL>" (saved-sidebar: the visible text is split up).
+  await expect(saved()).toHaveCount(1);
+  await expect(saved().getByRole('button').first()).toHaveAccessibleName(
+    `Get orders — GET ${url}`,
+  );
   await expect(window.getByTestId('saved-request-link')).toHaveText(
     'Editing saved request: Get orders',
   );
@@ -160,7 +164,9 @@ test('save, find, open, save over, save as new, send with a link back, and delet
   // Deleting it leaves the call, which now says its saved request was deleted.
   await showSidebarTab(testApp.window, 'Saved');
   await saved()
-    .filter({ hasText: /^Get orders — / })
+    .filter({
+      has: testApp.window.getByRole('button', { name: /^Get orders — / }),
+    })
     .getByRole('button', { name: 'Delete' })
     .click();
   await expect(saved()).toHaveCount(1);
@@ -183,10 +189,16 @@ test('a send from a saved request deleted after it was opened records no link', 
   await button('Save').click();
   await showSidebarTab(testApp.window, 'Saved');
   await saved()
-    .filter({ hasText: /^Soon gone — / })
+    .filter({
+      has: testApp.window.getByRole('button', { name: /^Soon gone — / }),
+    })
     .getByRole('button', { name: 'Delete' })
     .click();
-  await expect(saved().filter({ hasText: /^Soon gone/ })).toHaveCount(0);
+  await expect(
+    saved().filter({
+      has: testApp.window.getByRole('button', { name: /^Soon gone/ }),
+    }),
+  ).toHaveCount(0);
 
   await button('Send').click();
   await showSidebarTab(testApp.window, 'History');
@@ -215,7 +227,11 @@ test('a saved request with a 17 MiB file sends the same bytes after the file is 
   await window.getByLabel('Saved request name').fill('Upload');
   await button('Save').click();
   await showSidebarTab(testApp.window, 'Saved');
-  await expect(saved().filter({ hasText: /^Upload — / })).toHaveCount(1, {
+  await expect(
+    saved().filter({
+      has: testApp.window.getByRole('button', { name: /^Upload — / }),
+    }),
+  ).toHaveCount(1, {
     timeout: 30_000,
   });
 
@@ -223,7 +239,9 @@ test('a saved request with a 17 MiB file sends the same bytes after the file is 
   expect(existsSync(path)).toBe(false);
   await button('New').click();
   await saved()
-    .filter({ hasText: /^Upload — / })
+    .filter({
+      has: testApp.window.getByRole('button', { name: /^Upload — / }),
+    })
     .getByRole('button', { name: /^Upload/ })
     .click();
   await expect(window.getByTestId('part-file-1')).toContainText('upload.bin', {
@@ -273,7 +291,11 @@ test('one saved request goes to whichever environment is chosen, and calls keep 
   await button('Save').click();
   const orders = () =>
     saved()
-      .filter({ hasText: /^Orders — GET \/orders/ })
+      .filter({
+        has: testApp.window.getByRole('button', {
+          name: /^Orders — GET \/orders/,
+        }),
+      })
       .getByRole('button', { name: /^Orders/ });
 
   await chooseEnvironment(window, `first — ${capture.url}/v1`);
@@ -379,7 +401,11 @@ test('a save that finishes after New leaves the new form unlinked', async () => 
   await save.restore();
 
   await showSidebarTab(testApp.window, 'Saved');
-  await expect(saved().filter({ hasText: /^CR1 — / })).toHaveCount(1);
+  await expect(
+    saved().filter({
+      has: testApp.window.getByRole('button', { name: /^CR1 — / }),
+    }),
+  ).toHaveCount(1);
   await expect(window.getByTestId('saved-request-link')).toHaveCount(0);
   await expect(window.getByLabel('URL')).toHaveValue('');
 });
@@ -399,7 +425,11 @@ test('Save is unavailable while a save is in flight, so one press makes one save
 
   await expect(button('Save')).toBeEnabled();
   await showSidebarTab(testApp.window, 'Saved');
-  await expect(saved().filter({ hasText: /^Double — / })).toHaveCount(1);
+  await expect(
+    saved().filter({
+      has: testApp.window.getByRole('button', { name: /^Double — / }),
+    }),
+  ).toHaveCount(1);
 });
 
 // Code review #2: an open that answers after the form changed must not replace it.
@@ -410,12 +440,18 @@ test('typing while a saved request opens keeps what was typed', async () => {
   await window.getByLabel('Saved request name').fill('CR2');
   await button('Save').click();
   await showSidebarTab(testApp.window, 'Saved');
-  await expect(saved().filter({ hasText: /^CR2 — / })).toHaveCount(1);
+  await expect(
+    saved().filter({
+      has: testApp.window.getByRole('button', { name: /^CR2 — / }),
+    }),
+  ).toHaveCount(1);
   await button('New').click();
 
   const open = await holdFirstAnswer(channels.getSavedRequest);
   await saved()
-    .filter({ hasText: /^CR2 — / })
+    .filter({
+      has: testApp.window.getByRole('button', { name: /^CR2 — / }),
+    })
     .getByRole('button', { name: /^CR2/ })
     .click();
   await window.getByLabel('URL').fill('http://typed-meanwhile.test/');
@@ -470,17 +506,25 @@ test('when two opens overlap, the form holds the later saved request', async () 
   await window.getByLabel('Saved request name').fill('Overlap second');
   await button('Save').click();
   await showSidebarTab(testApp.window, 'Saved');
-  await expect(saved().filter({ hasText: /^Overlap/ })).toHaveCount(2);
+  await expect(
+    saved().filter({
+      has: testApp.window.getByRole('button', { name: /^Overlap/ }),
+    }),
+  ).toHaveCount(2);
 
   const open = await holdFirstAnswer(channels.getSavedRequest);
 
   await button('New').click();
   await saved()
-    .filter({ hasText: /^Overlap first/ })
+    .filter({
+      has: testApp.window.getByRole('button', { name: /^Overlap first/ }),
+    })
     .getByRole('button', { name: /^Overlap first/ })
     .click();
   await saved()
-    .filter({ hasText: /^Overlap second/ })
+    .filter({
+      has: testApp.window.getByRole('button', { name: /^Overlap second/ }),
+    })
     .getByRole('button', { name: /^Overlap second/ })
     .click();
   await expect(window.getByLabel('URL')).toHaveValue(`${capture.url}/second`);
@@ -517,7 +561,10 @@ test('create a folder, save a request into it, it is listed under the folder, an
     .selectOption({ label: folderName });
   await button('Save').click();
   await showSidebarTab(testApp.window, 'Saved');
-  await expect(inFolder()).toHaveText([`Filed order — GET ${url}Delete`]);
+  await expect(inFolder()).toHaveCount(1);
+  await expect(inFolder().getByRole('button').first()).toHaveAccessibleName(
+    `Filed order — GET ${url}`,
+  );
 
   // Reopened from an empty form, the select shows its folder.
   await button('New').click();
@@ -538,7 +585,10 @@ test('create a folder, save a request into it, it is listed under the folder, an
 
   await window.reload();
   await showSidebarTab(testApp.window, 'Saved');
-  await expect(inFolder()).toHaveText([`Filed order — GET ${url}Delete`]);
+  await expect(inFolder()).toHaveCount(1);
+  await expect(inFolder().getByRole('button').first()).toHaveAccessibleName(
+    `Filed order — GET ${url}`,
+  );
   expect(errors).toEqual([]);
 });
 
@@ -588,7 +638,11 @@ test('rename a folder, and delete one with its saved requests after a confirmati
   // Delete asks first: pressing it deletes nothing by itself, and Cancel changes nothing.
   await folder(renamed).getByRole('button', { name: 'Delete folder' }).click();
   await settle(window);
-  await expect(saved().filter({ hasText: `In ${tag}` })).toHaveCount(2);
+  await expect(
+    saved().filter({
+      has: testApp.window.getByRole('button', { name: `In ${tag}` }),
+    }),
+  ).toHaveCount(2);
   const confirm = folder(renamed).getByTestId('folder-confirm');
   await expect(confirm).toContainText(
     `Delete folder ${renamed} and its 2 saved requests?`,
@@ -601,8 +655,16 @@ test('rename a folder, and delete one with its saved requests after a confirmati
   await folder(renamed).getByRole('button', { name: 'Delete folder' }).click();
   await confirm.getByRole('button', { name: 'Delete', exact: true }).click();
   await expect(folder(renamed)).toHaveCount(0);
-  await expect(saved().filter({ hasText: `In ${tag}` })).toHaveCount(0);
-  await expect(saved().filter({ hasText: `Outside ${tag}` })).toHaveCount(1);
+  await expect(
+    saved().filter({
+      has: testApp.window.getByRole('button', { name: `In ${tag}` }),
+    }),
+  ).toHaveCount(0);
+  await expect(
+    saved().filter({
+      has: testApp.window.getByRole('button', { name: `Outside ${tag}` }),
+    }),
+  ).toHaveCount(1);
   expect(errors).toEqual([]);
 });
 
@@ -639,9 +701,11 @@ test('saving into a folder deleted meanwhile says so, resets the folder, and kee
   await expect(window.getByLabel('Saved request name')).toHaveValue(
     'Into a gone folder',
   );
-  await expect(saved().filter({ hasText: 'Into a gone folder' })).toHaveCount(
-    0,
-  );
+  await expect(
+    saved().filter({
+      has: testApp.window.getByRole('button', { name: 'Into a gone folder' }),
+    }),
+  ).toHaveCount(0);
 
   // The select shows "No folder" either way; what the reset changes is the next Save, which now succeeds.
   await button('Save').click();
@@ -905,7 +969,9 @@ test.describe('folders changed in another tab', () => {
     // This tab's list still shows it under "No folder", and has no option for the new folder.
     await showSidebarTab(window, 'Saved');
     await saved()
-      .filter({ hasText: `Refiled ${t}` })
+      .filter({
+        has: testApp.window.getByRole('button', { name: `Refiled ${t}` }),
+      })
       .getByRole('button', { name: new RegExp(`^Refiled ${t}`) })
       .click();
     await expect(

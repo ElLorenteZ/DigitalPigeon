@@ -1,7 +1,7 @@
 ---
 produced-by: lz-lessons
 updated: 2026-12-09
-standing-rules: 8
+standing-rules: 9
 ---
 
 # Lessons
@@ -168,6 +168,21 @@ demand and binds nothing.
 - **Promoted:** 2026-12-08, from the review's lessons candidates (`request-editors/review.md`).
 - **Check:** For each renderer function in the diff that predicts an action's result, its input is built by
   `requestOf` (or the action's own builder), and its test holds a case where the filtering changes the outcome.
+
+### Confirm a red run's mutation is in the file before reading its result
+
+- **Rule:** When a red run removes or changes code by a text replacement, check that the replacement applied (count
+  the mutated text in the file) before running, and restore it after. A red run whose mutation did not apply is not
+  a result.
+- **Because:** The formatter reflows code after it is written, so a replacement copied from the source as first
+  written can match nothing. The test then runs against the unchanged code, passes, and reads as "the test cannot
+  see this mechanism".
+- **Incidents:** call-record (2026-12-09: the red run for the env chip's screen-reader base address passed; the
+  replacement targeted a line `oxfmt` had joined), saved-sidebar (2026-12-09: the red run for the folder's full count
+  passed; the replacement targeted an object `oxfmt` had split over lines). Both were redone and failed as expected.
+- **Promoted:** 2026-12-09.
+- **Check:** each red run in `progress.md` that changed code by replacement is preceded by a count of the mutated text
+  (for example `grep -c`), or the ledger says how the mutation was confirmed.
 
 ## Observation log
 

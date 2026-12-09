@@ -79,7 +79,7 @@ export const statusClass = (status: number) =>
     ? 'err'
     : status >= 400
       ? 'warn'
-      : status >= 300
+      : status >= 300 || status < 200
         ? 'info'
         : 'ok';
 

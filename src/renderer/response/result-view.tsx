@@ -1,3 +1,5 @@
+import { DatabaseZap } from 'lucide-react';
+import { StateNotice } from '../state-notice';
 import type { ReactNode } from 'react';
 import type { CompletionDoc, SendDoc } from '../../core/call-schema';
 import type { SendResult } from '../../shared/ipc-contract';
@@ -21,12 +23,19 @@ export function ResultView({
   if (!result.ok) {
     return (
       <section data-testid="result" className="error">
-        <p>
-          {result.error.kind === 'not-recorded'
-            ? 'Response received but NOT recorded'
-            : 'Not sent'}
-          : {result.error.message}
-        </p>
+        {result.error.kind === 'not-recorded' ? (
+          <StateNotice
+            tone="err"
+            icon={DatabaseZap}
+            lead="Response received but NOT recorded"
+            testId="not-recorded"
+          >
+            The database went away mid-call. The response is shown below, but it
+            is not in History and cannot be replayed. ({result.error.message})
+          </StateNotice>
+        ) : (
+          <p>Not sent: {result.error.message}</p>
+        )}
         {result.completion ? (
           <CompletionView
             key={result.completion._id}

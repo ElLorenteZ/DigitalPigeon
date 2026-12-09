@@ -582,6 +582,10 @@ test('create a folder, save a request into it, it is listed under the folder, an
   await expect(window.getByTestId('folder-error')).toContainText(
     'already exists',
   );
+  // system-states (screen 11, "Rename refused"): why the name is taken.
+  await expect(window.getByTestId('folder-error')).toContainText(
+    'Names ignore case',
+  );
 
   await window.reload();
   await showSidebarTab(testApp.window, 'Saved');

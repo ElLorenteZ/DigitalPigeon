@@ -314,10 +314,27 @@ test('a response that was received but not recorded shows no Recorded chip', asy
   try {
     await sendWith(`${capture.url}/not-recorded-${Date.now()}`, 203, 'kept');
     await expect(result).toContainText('Response received but NOT recorded');
+    // system-states (screen 03): what it means.
+    await expect(result.getByTestId('not-recorded')).toContainText(
+      'not in History and cannot be replayed',
+    );
     await expect(result.getByTestId('response-status')).toContainText('203');
     await expect(result.getByTestId('response-recorded')).toHaveCount(0);
     await expect(result).not.toContainText('Recorded ·');
   } finally {
     await stub.restore();
   }
+});
+
+// system-states (carried from response-panel code review): a network error is recorded, so its response shows the
+// Recorded chip and the request it sent.
+test('a network error shows its Recorded chip and the request it sent', async () => {
+  const { window } = testApp;
+  const result = window.getByTestId('result');
+  await window.getByLabel('URL').fill(`http://127.0.0.1:1/err-${Date.now()}`);
+  await button('Send').click();
+  await expect(result.getByTestId('response-error')).toBeVisible();
+  await expect(result.getByTestId('response-recorded')).toContainText('#');
+  await result.getByRole('tab', { name: /^Request as sent/ }).click();
+  await expect(result.getByTestId('sent-request-headers')).toBeVisible();
 });

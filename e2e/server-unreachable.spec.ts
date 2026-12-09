@@ -53,11 +53,38 @@ test('a status check the server does not answer says so and makes Send unavailab
   await expect(status).toContainText('the server did not answer');
   await expect(status).toContainText('npm start');
   await expect(button('Send')).toBeDisabled();
+  // system-states (screen 11, "Server not answering"): the workspace says why nothing can be sent.
+  await expect(window.getByTestId('system-notice')).toContainText(
+    'Nothing can be sent from this tab',
+  );
 
   await stub.restore();
   await expect(status).toContainText(`up (${testApp.database})`);
   await expect(button('Send')).toBeEnabled();
+  await expect(window.getByTestId('system-notice')).toHaveCount(0);
   expect(errors).toEqual([]);
+});
+
+// system-states (screens 03 and 11): a database that is down or not configured is named above the response, with
+// what to do.
+test('a database that is down or not configured says so above the response, with what to do', async () => {
+  const { window } = testApp;
+  const notice = window.getByTestId('system-notice');
+  let answer: unknown = { status: 'down', configPath: '/cfg/config.json' };
+  const stub = await stubOperation(window, channels.dbStatus, () => answer);
+  await expect(notice).toContainText(
+    'Sending is paused — nothing could be recorded',
+  );
+  await expect(notice).toContainText('docker compose up -d');
+  answer = { status: 'not-configured', configPath: '/cfg/config.json' };
+  await expect(notice).toContainText(
+    'Send stays disabled until the database is configured',
+  );
+  await stub.restore();
+  await expect(window.getByTestId('db-status')).toContainText(
+    `up (${testApp.database})`,
+  );
+  await expect(notice).toHaveCount(0);
 });
 
 test('a save the server does not answer shows why, and Save is available again', async () => {

@@ -415,9 +415,10 @@ export function SearchResults({
         ) : null}
       </div>
       {result?.ok && calls.length === 0 ? (
-        <div className="empty">
-          <p>Nothing in History matches these filters.</p>
-          <button type="button" onClick={onClear}>
+        <div className="empty search-empty">
+          <p className="lead">Nothing here yet</p>
+          <p>Calls are kept for every send — try widening the filters.</p>
+          <button type="button" className="secondary" onClick={onClear}>
             Clear filters
           </button>
         </div>

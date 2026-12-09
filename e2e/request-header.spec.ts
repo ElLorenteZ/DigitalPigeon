@@ -473,6 +473,13 @@ test('the banner follows a copied call that was still in flight to its status', 
   await window.getByLabel('URL').fill(`${holdingUrl}/finishing`);
   await button('Send').click();
   await expect(button('Cancel')).toBeVisible();
+  // system-states (screen 03, "Request in flight"): how long it has waited, and that History holds it.
+  await expect(window.getByTestId('in-flight')).toContainText(
+    'Already in History as “in flight”',
+  );
+  await expect(window.getByTestId('in-flight')).toContainText(
+    /Waiting for response… \d+\.\d s/,
+  );
   await showSidebarTab(window, 'History');
   await history()
     .filter({ hasText: '/finishing' })

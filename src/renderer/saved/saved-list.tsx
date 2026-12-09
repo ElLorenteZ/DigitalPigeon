@@ -162,6 +162,14 @@ export function SavedRequestList({
       {folderError ? (
         <p role="alert" className="error" data-testid="folder-error">
           {folderError}
+          {/already exists/.test(folderError) ? (
+            // Screen 11, "Rename refused": why the name is taken (system-states).
+            <span className="explain">
+              {' '}
+              Names ignore case: Orders and orders are the same folder. Nothing
+              was changed.
+            </span>
+          ) : null}
         </p>
       ) : null}
       {nothingSaved ? (

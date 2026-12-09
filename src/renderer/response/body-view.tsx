@@ -22,7 +22,7 @@ import { BODY_PAGE_BYTES } from '../../shared/ipc-contract';
 import { pigeon } from '../api';
 import { monaco, setModel, useBodyEditor } from '../monaco';
 import type { Row } from '../request/form-state';
-import { errorText } from '../text';
+import { errorText, sizeText } from '../text';
 
 // ignoreBOM keeps a byte order mark in the decoded text: dropping one would hide bytes the record holds.
 const textDecoder = () => new TextDecoder('utf-8', { ignoreBOM: true });
@@ -405,8 +405,9 @@ function PagedBodyText({
       {remaining > 0 ? (
         <p>
           <span data-testid={`${testId}-remaining`} data-remaining={remaining}>
-            {remaining.toLocaleString()} of {file.length.toLocaleString()} bytes
-            not loaded
+            {/* Screen 03, "Large body, paged" (system-states). */}
+            Showing {sizeText(loaded)} of {sizeText(file.length)} · stored in
+            full
           </span>{' '}
           <button
             type="button"

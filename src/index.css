@@ -1239,6 +1239,17 @@ textarea {
   background: #60a5fa14;
   color: var(--info);
 }
+.form-notice.warn {
+  background: #fbbf2414;
+  color: var(--warn);
+}
+.form-notice.err {
+  background: #f8717114;
+  color: var(--err);
+}
+.form-notice .lead {
+  font-weight: 500;
+}
 .form-notice.detected {
   background: var(--accent-soft);
   color: var(--accent);
@@ -3196,4 +3207,22 @@ button.link {
   min-height: 0;
   padding-top: 6px;
   padding-bottom: 6px;
+}
+
+/* Screens 03 and 11 (system-states). */
+.waiting {
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.search-empty .lead {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+[data-testid='folder-error'] .explain {
+  color: var(--muted);
 }

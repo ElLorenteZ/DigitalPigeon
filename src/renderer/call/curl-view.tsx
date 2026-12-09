@@ -20,7 +20,11 @@ export function CurlView({
   }
   return (
     <div>
-      <p>{outcome.copied ? 'Copied.' : 'Select the command to copy it:'}</p>
+      <p className="muted">
+        {outcome.copied
+          ? 'Copied to clipboard — runs the same method, URL, headers and body'
+          : 'Select the command to copy it:'}
+      </p>
       <pre data-testid={testId}>{outcome.command}</pre>
     </div>
   );

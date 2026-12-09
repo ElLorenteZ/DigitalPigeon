@@ -19,6 +19,11 @@ import {
   showRequest,
   showSidebarTab,
   stubOperation,
+  chooseEnvironment,
+  environmentPill,
+  environmentId,
+  environmentIdOf,
+  expectEnvironmentChoices,
 } from './support';
 
 let x: CaptureServer;
@@ -29,7 +34,6 @@ const errors: string[] = [];
 
 const button = (name: string) =>
   testApp.window.getByRole('button', { name, exact: true });
-const select = () => testApp.window.getByLabel('Environment', { exact: true });
 const history = () =>
   testApp.window.getByTestId('history').getByRole('listitem');
 const strip = () => testApp.window.getByTestId('responses-strip');
@@ -43,8 +47,11 @@ const xLabel = () => `X — ${x.url}/api`;
 const yLabel = () => `Y — ${y.url}/api`;
 
 async function choose(label: string) {
-  await select().selectOption({ label });
-  await expect(select().locator('option:checked')).toHaveText(label);
+  await chooseEnvironment(testApp.window, label);
+  await expect(environmentPill(testApp.window)).toHaveAttribute(
+    'data-environment-label',
+    label,
+  );
 }
 
 async function send(url: string) {
@@ -90,14 +97,19 @@ test.beforeAll(async () => {
       .fill(base as string);
     await button('Add environment').click();
   }
-  await expect(select().getByRole('option')).toHaveCount(3);
+  await expectEnvironmentChoices(testApp.window, (options) =>
+    expect(options).toHaveCount(3),
+  );
   // One call to each: a path sent to X, a full URL under Y (detected), a full URL under no environment.
   await choose(xLabel());
   await send('/orders');
-  await choose('All');
+  await choose('All environments');
   await send(`${y.url}/api/orders`);
-  await expect(select().locator('option:checked')).toHaveText(yLabel());
-  await choose('All');
+  await expect(environmentPill(testApp.window)).toHaveAttribute(
+    'data-environment-label',
+    yLabel(),
+  );
+  await choose('All environments');
   await send(`${z.url}/api/orders`);
 });
 
@@ -115,7 +127,7 @@ test.beforeEach(async () => {
 
 test('All lists every call; an environment lists its own calls, by day and by request', async () => {
   const { window } = testApp;
-  await choose('All');
+  await choose('All environments');
   await expect(history()).toHaveCount(3);
   await expect(window.getByTestId('history-count')).toHaveText('3 calls');
 
@@ -130,7 +142,7 @@ test('All lists every call; an environment lists its own calls, by day and by re
       .getByTestId('history-groups')
       .getByRole('button', { name: /^GET \/api\/orders — \d+ calls?$/ }),
   ).toHaveAccessibleName(/— 1 call$/);
-  await choose('All');
+  await choose('All environments');
   await expect(
     window
       .getByTestId('history-groups')
@@ -142,9 +154,12 @@ test('All lists every call; an environment lists its own calls, by day and by re
 });
 
 test('a full URL under Y moves the select to Y, and History lists the calls recorded under Y', async () => {
-  await choose('All');
+  await choose('All environments');
   await send(`${y.url}/api/orders?again=1`);
-  await expect(select().locator('option:checked')).toHaveText(yLabel());
+  await expect(environmentPill(testApp.window)).toHaveAttribute(
+    'data-environment-label',
+    yLabel(),
+  );
   await expectRowsAllAt(y.url, 2);
 });
 
@@ -166,7 +181,10 @@ test('the strip and Other responses list the selected environment only; a call o
 
   // A URL under no environment, with Y selected: the select stays, and the strip says the call is not in Y.
   await send(`${z.url}/api/orders`);
-  await expect(select().locator('option:checked')).toHaveText(yLabel());
+  await expect(environmentPill(testApp.window)).toHaveAttribute(
+    'data-environment-label',
+    yLabel(),
+  );
   await expect(strip()).toContainText('Y — this call is not in Y');
   // Screen 11: the notice names where the call went and what the strip lists instead (response-panel).
   await expect(strip()).toContainText(
@@ -183,18 +201,18 @@ test('the strip and Other responses list the selected environment only; a call o
   await split.click();
   await expect(split).toHaveAttribute('aria-pressed', 'false');
   await expect(strip()).not.toContainText('sent with');
-  await choose('All');
+  await choose('All environments');
   await expect(strip()).not.toContainText('this call is not in');
   await expect(strip()).toContainText(`${await responsesCount(false)} kept`);
 });
 
 // The responses to GET /api/orders the server lists, under the selected environment or for All.
 async function responsesCount(inSelected: boolean): Promise<number> {
-  const environmentId = await select().inputValue();
+  const selectedId = await environmentId(testApp.window);
   const listed = (await callOperation(testApp.window, channels.listResponses, {
     method: 'GET',
     path: '/api/orders',
-    ...(inSelected && environmentId ? { environmentId } : {}),
+    ...(inSelected && selectedId ? { environmentId: selectedId } : {}),
   })) as { calls: unknown[] };
   return listed.calls.length;
 }
@@ -202,7 +220,7 @@ async function responsesCount(inSelected: boolean): Promise<number> {
 // The number of calls recorded under the selected environment, as the server lists them.
 async function yCount(): Promise<number> {
   const listed = (await callOperation(testApp.window, channels.listCalls, {
-    environmentId: await select().inputValue(),
+    environmentId: await environmentId(testApp.window),
   })) as { calls: unknown[] };
   return listed.calls.length;
 }
@@ -266,10 +284,8 @@ test('with search open and the chip removed, a send outside the environment is i
 
 test('a list held for X is never shown after switching to Y', async () => {
   const { window } = testApp;
-  await choose('All');
-  const xId = await select()
-    .locator('option', { hasText: xLabel() })
-    .getAttribute('value');
+  await choose('All environments');
+  const xId = await environmentIdOf(testApp.window, xLabel());
   const held = gate();
   const stub = await stubOperation(
     window,
@@ -283,7 +299,7 @@ test('a list held for X is never shown after switching to Y', async () => {
     },
   );
   try {
-    await select().selectOption({ label: xLabel() });
+    await chooseEnvironment(testApp.window, xLabel());
     await choose(yLabel());
     await expectRowsAllAt(y.url, await yCount());
     held.release();
@@ -301,7 +317,7 @@ test('switching to All after a send under X lists that call', async () => {
   await expect(rowName(history().first())).toHaveAccessibleName(
     containing(`GET ${x.url}/api/orders?from=x`),
   );
-  await choose('All');
+  await choose('All environments');
   await expect(rowName(history().first())).toHaveAccessibleName(
     containing(`GET ${x.url}/api/orders?from=x`),
   );

@@ -20,6 +20,11 @@ import {
   showSidebarTab,
   stubOperation,
   type TestApp,
+  chooseEnvironment,
+  environmentPill,
+  environmentId,
+  expectEnvironmentChoices,
+  closeEnvironments,
 } from './support';
 
 const activeId = async () =>
@@ -68,15 +73,21 @@ const button = (name: string) =>
 
 // The row number of the saved environment with this name (rows are listed by name).
 async function rowOf(name: string): Promise<number> {
+  await openEnvironments(testApp.window);
   const names = testApp.window
     .getByTestId('environments')
     .getByLabel(/^Environment name \d+$/);
-  const values = await names.evaluateAll((inputs) =>
-    inputs.map((input) => (input as HTMLInputElement).value),
-  );
-  const index = values.indexOf(name);
-  if (index === -1) throw new Error(`no environment named ${name}`);
-  return index + 1;
+  const indexOf = async () =>
+    (
+      await names.evaluateAll((inputs) =>
+        inputs.map((input) => (input as HTMLInputElement).value),
+      )
+    ).indexOf(name);
+  // The list refreshes after a save answers: wait for the row rather than read a list that has not caught up.
+  await expect
+    .poll(indexOf, { message: `no environment named ${name}` })
+    .not.toBe(-1);
+  return (await indexOf()) + 1;
 }
 
 async function addEnvironment(name: string, baseUrl: string) {
@@ -92,17 +103,22 @@ test('a path goes to the chosen environment, a switch takes effect at once, and 
   await showSidebarTab(window, 'History');
   const history = window.getByTestId('history').getByRole('listitem');
   const panel = window.getByTestId('call-panel');
-  const select = window.getByLabel('Environment', { exact: true });
 
   await addEnvironment('alpha', `${a.url}/api`);
   await addEnvironment('beta', `${b.url}/api/`);
-  await expect(select.getByRole('option')).toHaveText([
-    'All',
-    `alpha — ${a.url}/api`,
-    `beta — ${b.url}/api/`,
-  ]);
+  await expectEnvironmentChoices(testApp.window, async (options) => {
+    const names = [
+      'All environments',
+      `alpha — ${a.url}/api`,
+      `beta — ${b.url}/api/`,
+    ];
+    await expect(options).toHaveCount(names.length);
+    for (const [index, name] of names.entries()) {
+      await expect(options.nth(index)).toHaveAccessibleName(name);
+    }
+  });
 
-  await select.selectOption({ label: `alpha — ${a.url}/api` });
+  await chooseEnvironment(testApp.window, `alpha — ${a.url}/api`);
   await window.getByLabel('URL').fill('/orders?x=1');
   await button('Send').click();
   await expect(history).toHaveCount(1);
@@ -112,7 +128,7 @@ test('a path goes to the chosen environment, a switch takes effect at once, and 
   expect(a.requests.map((r) => r.url)).toEqual(['/api/orders?x=1']);
 
   // B1: no wait between the switch and the send.
-  await select.selectOption({ label: `beta — ${b.url}/api/` });
+  await chooseEnvironment(testApp.window, `beta — ${b.url}/api/`);
   await button('Send').click();
   // History lists the chosen environment's calls (environment-aware-history).
   await expect(rowName(history.first())).toHaveAccessibleName(
@@ -121,7 +137,7 @@ test('a path goes to the chosen environment, a switch takes effect at once, and 
   await expect(history).toHaveCount(1);
   expect(b.requests.map((r) => r.url)).toEqual(['/api/orders?x=1']);
   expect(a.requests).toHaveLength(1);
-  await select.selectOption({ label: 'All' });
+  await chooseEnvironment(testApp.window, 'All environments');
   await expect(history).toHaveCount(2);
 
   await history.nth(1).getByRole('button').first().click();
@@ -140,9 +156,16 @@ test('a path goes to the chosen environment, a switch takes effect at once, and 
     .fill(`${a.url}/v2`);
   await window.getByLabel(`Environment name ${alpha}`).fill('alpha2');
   await button(`Save environment ${alpha}`).click();
-  await expect(select.getByRole('option')).toContainText([
-    `alpha2 — ${a.url}/v2`,
-  ]);
+  await expectEnvironmentChoices(testApp.window, async (options) => {
+    await expect(
+      options.and(
+        testApp.window.getByRole('option', {
+          name: `alpha2 — ${a.url}/v2`,
+          exact: true,
+        }),
+      ),
+    ).toHaveCount(1);
+  });
   await history.first().getByRole('button').first().click();
   await history.nth(1).getByRole('button').first().click();
   await expect(panel.getByTestId('call-environment')).toHaveText(
@@ -154,7 +177,7 @@ test('a path goes to the chosen environment, a switch takes effect at once, and 
   );
 
   // Copy as curl from the form composes with the environment the select shows.
-  await select.selectOption({ label: `alpha2 — ${a.url}/v2` });
+  await chooseEnvironment(testApp.window, `alpha2 — ${a.url}/v2`);
   await showRequest(window);
   await button('Copy as curl').click();
   await expect(window.getByTestId('form-curl')).toContainText(
@@ -165,7 +188,6 @@ test('a path goes to the chosen environment, a switch takes effect at once, and 
 
 test('a refused base URL says why, and deleting the chosen environment leaves All, so a path is refused in view', async () => {
   const { window } = testApp;
-  const select = window.getByLabel('Environment', { exact: true });
   await showSidebarTab(window, 'History');
   const history = window.getByTestId('history').getByRole('listitem');
 
@@ -175,11 +197,15 @@ test('a refused base URL says why, and deleting the chosen environment leaves Al
   );
 
   await addEnvironment('gone', `${b.url}/gone`);
-  await select.selectOption({ label: `gone — ${b.url}/gone` });
+  await chooseEnvironment(testApp.window, `gone — ${b.url}/gone`);
   await button(`Delete environment ${await rowOf('gone')}`).click();
-  await expect(select).toHaveValue('');
+  await closeEnvironments(window);
+  await expect.poll(() => environmentId(testApp.window)).toBe('');
   // environment-aware-history, phase 3: "All" replaces "None"; a path is still refused with it.
-  await expect(select.locator('option:checked')).toHaveText('All');
+  await expect(environmentPill(testApp.window)).toHaveAttribute(
+    'data-environment-label',
+    'All environments',
+  );
 
   // The select now shows All: wait for History to list every call before counting (environment-aware-history).
   const all = (await callOperation(window, channels.listCalls)) as {
@@ -209,19 +235,19 @@ test('a refused base URL says why, and deleting the chosen environment leaves Al
 // is in flight is kept. Matching itself is tested in url.test.ts and environment-store.int.test.ts.
 test('a full URL under an environment moves the select to it and records it; a URL under none leaves the select', async () => {
   const { window } = testApp;
-  const select = window.getByLabel('Environment', { exact: true });
   await showSidebarTab(window, 'History');
   const history = window.getByTestId('history').getByRole('listitem');
   const panel = window.getByTestId('call-panel');
   await addEnvironment('detected', `${c.url}/det`);
-  await select.selectOption({ label: 'All' });
+  await chooseEnvironment(testApp.window, 'All environments');
 
   await window.getByLabel('URL').fill(`${c.url}/det/orders`);
   await button('Send').click();
-  await expect(select.locator('option:checked')).toHaveText(
+  await expect(environmentPill(testApp.window)).toHaveAttribute(
+    'data-environment-label',
     `detected — ${c.url}/det`,
   );
-  const detectedId = await select.inputValue();
+  const detectedId = await environmentId(testApp.window);
   await expect(rowName(history.first())).toHaveAccessibleName(
     containing(`GET ${c.url}/det/orders`),
   );
@@ -240,26 +266,25 @@ test('a full URL under an environment moves the select to it and records it; a U
   await expect(window.getByTestId('db-status')).toContainText('up', {
     timeout: 15_000,
   });
-  await expect(select).toHaveValue(detectedId);
+  await expect.poll(() => environmentId(testApp.window)).toBe(detectedId);
 
   // A URL under no environment: recorded with none, and the select stays.
   await showRequest(window);
   await window.getByLabel('URL').fill(`${c.url}/elsewhere`);
   await button('Send').click();
   await expect(window.getByTestId('result')).toContainText('200');
-  await expect(select).toHaveValue(detectedId);
+  await expect.poll(() => environmentId(testApp.window)).toBe(detectedId);
   expect(errors).toEqual([]);
 });
 
 test('a choice made while a full-URL send is in flight is kept when the send is recorded', async () => {
   const { window } = testApp;
-  const select = window.getByLabel('Environment', { exact: true });
   await showSidebarTab(window, 'History');
   const history = window.getByTestId('history').getByRole('listitem');
   const panel = window.getByTestId('call-panel');
   await addEnvironment('heldmatch', `${c.url}/held`);
   await addEnvironment('picked', `${b.url}/picked`);
-  await select.selectOption({ label: 'All' });
+  await chooseEnvironment(testApp.window, 'All environments');
 
   const held = gate();
   const send = await stubOperation(window, channels.send, async (_i, real) => {
@@ -269,14 +294,14 @@ test('a choice made while a full-URL send is in flight is kept when the send is 
   try {
     await window.getByLabel('URL').fill(`${c.url}/held/x`);
     await button('Send').click();
-    await select.selectOption({ label: `picked — ${b.url}/picked` });
-    const pickedId = await select.inputValue();
+    await chooseEnvironment(testApp.window, `picked — ${b.url}/picked`);
+    const pickedId = await environmentId(testApp.window);
     held.release();
     await expect(window.getByTestId('result')).toContainText('200');
     await settle(window);
-    await expect(select).toHaveValue(pickedId);
+    await expect.poll(() => environmentId(testApp.window)).toBe(pickedId);
     // The call is still recorded under the environment its URL starts with; History lists it under All.
-    await select.selectOption({ label: 'All' });
+    await chooseEnvironment(testApp.window, 'All environments');
     await history.first().getByRole('button').first().click();
     await expect(panel.getByTestId('call-environment')).toHaveText(
       `env: heldmatch — ${c.url}/held`,
@@ -294,7 +319,6 @@ test('a choice made while a full-URL send is in flight is kept when the send is 
 // Code review #5: the startup choice is stored in the order the choices were made.
 test('two quick choices store the later one for startup', async () => {
   const { window } = testApp;
-  const select = window.getByLabel('Environment', { exact: true });
   await addEnvironment('early', `${a.url}/early`);
   await addEnvironment('late', `${b.url}/late`);
 
@@ -318,9 +342,9 @@ test('two quick choices store the later one for startup', async () => {
     },
   );
 
-  await select.selectOption({ label: `early — ${a.url}/early` });
-  await select.selectOption({ label: `late — ${b.url}/late` });
-  const lateId = await select.inputValue();
+  await chooseEnvironment(testApp.window, `early — ${a.url}/early`);
+  await chooseEnvironment(testApp.window, `late — ${b.url}/late`);
+  const lateId = await environmentId(testApp.window);
   firstChoice.release();
   // The held first choice has now been stored; anything queued behind it has had its turn too.
   await firstChoiceDone;
@@ -332,7 +356,6 @@ test('two quick choices store the later one for startup', async () => {
 // Second code review, #5: one failed save of the choice does not stop later choices from being saved.
 test('after one choice fails to be stored, a later choice is stored', async () => {
   const { window } = testApp;
-  const select = window.getByLabel('Environment', { exact: true });
   await addEnvironment('fails', `${a.url}/fails`);
   await addEnvironment('recovers', `${b.url}/recovers`);
 
@@ -349,12 +372,12 @@ test('after one choice fails to be stored, a later choice is stored', async () =
     },
   );
 
-  await select.selectOption({ label: `fails — ${a.url}/fails` });
+  await chooseEnvironment(testApp.window, `fails — ${a.url}/fails`);
   await expect(window.getByTestId('environments-error')).toContainText(
     'store refused once',
   );
-  await select.selectOption({ label: `recovers — ${b.url}/recovers` });
-  const recoversId = await select.inputValue();
+  await chooseEnvironment(testApp.window, `recovers — ${b.url}/recovers`);
+  const recoversId = await environmentId(testApp.window);
   await expect.poll(() => activeId()).toBe(recoversId);
 
   await choice.restore();
@@ -365,25 +388,28 @@ test('after one choice fails to be stored, a later choice is stored', async () =
 // rest of this launch, so it runs last.
 test('a send while the switch is still being saved goes to the environment the select shows', async () => {
   const { window } = testApp;
-  const select = window.getByLabel('Environment', { exact: true });
   await showSidebarTab(window, 'History');
   const history = window.getByTestId('history').getByRole('listitem');
   await addEnvironment('first', `${a.url}/first`);
   await addEnvironment('second', `${b.url}/second`);
-  await select.selectOption({ label: `first — ${a.url}/first` });
-  await expect(select).toHaveValue(/.+/);
+  await chooseEnvironment(testApp.window, `first — ${a.url}/first`);
+  await expect.poll(() => environmentId(testApp.window)).toMatch(/.+/);
   // Wait until the server has stored "first" as active, so the held save below is the only one pending.
-  const firstId = await select.inputValue();
+  const firstId = await environmentId(testApp.window);
   await expect.poll(() => activeId()).toBe(firstId);
 
   const save = gate();
-  await stubOperation(window, channels.setActiveEnvironment, async () => {
-    await save.wait();
-    return { ok: true };
-  });
+  const held = await stubOperation(
+    window,
+    channels.setActiveEnvironment,
+    async () => {
+      await save.wait();
+      return { ok: true };
+    },
+  );
 
   b.requests.length = 0;
-  await select.selectOption({ label: `second — ${b.url}/second` });
+  await chooseEnvironment(testApp.window, `second — ${b.url}/second`);
   await window.getByLabel('URL').fill('/held');
   await button('Send').click();
   // History lists second's calls (environment-aware-history): second was created above, so this send is its only one.
@@ -391,4 +417,66 @@ test('a send while the switch is still being saved goes to the environment the s
   expect(b.requests.map((r) => r.url)).toEqual(['/second/held']);
 
   save.release();
+  // The stub answers without storing: once its answer has reached the page, hand the operation back so later choices
+  // are stored (environment-pill).
+  await settle(window);
+  await held.restore();
+});
+
+// environment-pill, phase 2 (screens 01 and 09): the pill opens a listbox the keyboard can drive; Enter chooses and
+// stores the choice, Escape closes it unchanged, and the pill names the choice with its base address.
+test('the environment menu is driven by keyboard, and the pill shows the chosen name and base address', async () => {
+  const { window } = testApp;
+  const kbd = `kbd-${Date.now()}`;
+  await addEnvironment(kbd, `${a.url}/kbd`);
+  await chooseEnvironment(window, 'All environments');
+  const pill = environmentPill(window);
+  const list = window.getByRole('listbox', { name: 'Environments' });
+
+  await pill.focus();
+  await window.keyboard.press('Enter');
+  await expect(list).toBeFocused();
+  const names = await list
+    .getByRole('option')
+    .evaluateAll((options) => options.map((o) => o.getAttribute('aria-label')));
+  const target = names.indexOf(`${kbd} — ${a.url}/kbd`);
+  for (let i = 0; i < target; i += 1) await window.keyboard.press('ArrowDown');
+  await window.keyboard.press('Enter');
+  await expect(list).toHaveCount(0);
+  await expect(pill).toBeFocused();
+  await expect(pill).toContainText(kbd);
+  await expect(pill).toContainText(`${a.url}/kbd`);
+  const chosen = await environmentId(window);
+  await expect.poll(() => activeId()).toBe(chosen);
+
+  await window.keyboard.press('Enter');
+  await expect(list).toBeVisible();
+  await window.keyboard.press('Home');
+  await window.keyboard.press('Escape');
+  await expect(list).toHaveCount(0);
+  await expect(pill).toContainText(kbd);
+  await chooseEnvironment(window, 'All environments');
+});
+
+// environment-pill, phase 3 (screen 08): Save shows only for a row with an unsaved edit, the footer names that edit,
+// and Escape closes the dialog.
+test('the environments dialog offers Save only for an edited row, names the unsaved edit, and closes with Escape', async () => {
+  const { window } = testApp;
+  const dlg = `dlg-${Date.now()}`;
+  await addEnvironment(dlg, `${a.url}/dlg`);
+  const n = await rowOf(dlg);
+  const unsaved = window.getByTestId('environments-unsaved');
+  await expect(button(`Save environment ${n}`)).toHaveCount(0);
+  await expect(unsaved).toHaveCount(0);
+
+  await window
+    .getByLabel(`Environment base address ${n}`)
+    .fill(`${a.url}/dlg2`);
+  await expect(button(`Save environment ${n}`)).toBeVisible();
+  await expect(unsaved).toHaveText(`Unsaved: ${dlg}'s base address`);
+
+  await window.keyboard.press('Escape');
+  await expect(
+    window.getByRole('dialog', { name: 'Environments' }),
+  ).toHaveCount(0);
 });

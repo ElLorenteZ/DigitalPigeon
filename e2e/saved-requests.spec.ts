@@ -26,6 +26,8 @@ import {
   showSidebarTab,
   stubOperation,
   type TestApp,
+  chooseEnvironment,
+  expectEnvironmentChoices,
 } from './support';
 
 let capture: CaptureServer;
@@ -246,15 +248,21 @@ test('a saved request with a 17 MiB file sends the same bytes after the file is 
 test('one saved request goes to whichever environment is chosen, and calls keep where they went and where they came from', async () => {
   const { window } = testApp;
   const panel = window.getByTestId('call-panel');
-  const select = window.getByLabel('Environment', { exact: true });
   const addEnvironment = async (name: string, baseUrl: string) => {
     await openEnvironments(window);
     await window.getByLabel('New environment name').fill(name);
     await window.getByLabel('New environment base address').fill(baseUrl);
     await button('Add environment').click();
-    await expect(
-      select.getByRole('option', { name: `${name} — ${baseUrl}` }),
-    ).toHaveCount(1);
+    await expectEnvironmentChoices(window, async (options) => {
+      await expect(
+        options.and(
+          window.getByRole('option', {
+            name: `${name} — ${baseUrl}`,
+            exact: true,
+          }),
+        ),
+      ).toHaveCount(1);
+    });
   };
   await addEnvironment('first', `${capture.url}/v1`);
   await addEnvironment('second', `${other.url}/v2`);
@@ -268,7 +276,7 @@ test('one saved request goes to whichever environment is chosen, and calls keep 
       .filter({ hasText: /^Orders — GET \/orders/ })
       .getByRole('button', { name: /^Orders/ });
 
-  await select.selectOption({ label: `first — ${capture.url}/v1` });
+  await chooseEnvironment(window, `first — ${capture.url}/v1`);
   await showSidebarTab(window, 'Saved');
   await orders().click();
   await button('Send').click();
@@ -277,7 +285,7 @@ test('one saved request goes to whichever environment is chosen, and calls keep 
     containing(`GET ${capture.url}/v1/orders — 200`),
   );
 
-  await select.selectOption({ label: `second — ${other.url}/v2` });
+  await chooseEnvironment(window, `second — ${other.url}/v2`);
   await showSidebarTab(window, 'Saved');
   await orders().click();
   await button('Send').click();
@@ -290,7 +298,7 @@ test('one saved request goes to whichever environment is chosen, and calls keep 
 
   // Each call names the environment it went to and links to the saved request. History lists the chosen
   // environment's calls only (environment-aware-history): All lists both.
-  await select.selectOption({ label: 'All' });
+  await chooseEnvironment(window, 'All environments');
   await history().nth(1).getByRole('button').first().click();
   await expect(panel.getByTestId('call-environment')).toHaveText(
     `env: first — ${capture.url}/v1`,
@@ -338,7 +346,7 @@ test('one saved request goes to whichever environment is chosen, and calls keep 
     'Editing saved request: Orders edited',
   );
   // The edited path goes to the chosen environment: choose second again.
-  await select.selectOption({ label: `second — ${other.url}/v2` });
+  await chooseEnvironment(window, `second — ${other.url}/v2`);
   // second's one earlier call has the same name as the new one: wait for the new row.
   await expect(history()).toHaveCount(1);
   await button('Send').click();
@@ -354,7 +362,7 @@ test('one saved request goes to whichever environment is chosen, and calls keep 
   await expect(window.getByLabel('URL')).toHaveValue('/orders');
   await expect(window.getByLabel('Header name 1')).toHaveCount(0);
   // Later tests in this file read History with no environment chosen (environment-aware-history).
-  await select.selectOption({ label: 'All' });
+  await chooseEnvironment(window, 'All environments');
   expect(errors).toEqual([]);
 });
 

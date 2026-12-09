@@ -19,6 +19,8 @@ import {
   showSidebarTab,
   type TestApp,
   breadcrumb,
+  chooseEnvironment,
+  environmentPill,
 } from './support';
 
 let capture: CaptureServer;
@@ -60,7 +62,7 @@ test.beforeEach(async () => {
   await showRequest(testApp.window);
   await button('New').click();
   // Each scenario starts on All, so History lists every call whatever the last scenario chose or detected.
-  await environment().selectOption({ label: 'All' });
+  await chooseEnvironment(testApp.window, 'All environments');
   errors.length = 0;
 });
 
@@ -72,8 +74,6 @@ const button = (name: string) =>
   testApp.window.getByRole('button', { name, exact: true });
 const unsaved = () => testApp.window.getByTestId('unsaved-changes');
 const base = () => testApp.window.getByTestId('url-base');
-const environment = () =>
-  testApp.window.getByLabel('Environment', { exact: true });
 
 async function saveAs(name: string) {
   await testApp.window.getByLabel('Saved request name').fill(name);
@@ -106,20 +106,20 @@ test("the dimmed base before a path is the selected environment's, follows a swi
     await window.getByLabel('New environment base address').fill(baseUrl);
     await button('Add environment').click();
   }
-  await environment().selectOption({ label: 'alpha — http://alpha.test/api/' });
+  await chooseEnvironment(testApp.window, 'alpha — http://alpha.test/api/');
   await window.getByLabel('URL').fill('/orders?dryRun=false');
   await expect(base()).toHaveText('http://alpha.test/api');
   // The base is drawn, not typed: the field still holds only the path.
   await expect(window.getByLabel('URL')).toHaveValue('/orders?dryRun=false');
 
-  await environment().selectOption({ label: 'beta — http://beta.test/' });
+  await chooseEnvironment(testApp.window, 'beta — http://beta.test/');
   await expect(base()).toHaveText('http://beta.test');
 
   await window.getByLabel('URL').fill(`${capture.url}/orders`);
   await expect(base()).toHaveCount(0);
 
   await window.getByLabel('URL').fill('/orders');
-  await environment().selectOption({ label: 'All' });
+  await chooseEnvironment(testApp.window, 'All environments');
   await expect(base()).toHaveCount(0);
 });
 
@@ -358,7 +358,7 @@ test('a full URL recorded under another environment is announced until the selec
   await window.getByLabel('New environment name').fill(name);
   await window.getByLabel('New environment base address').fill(base);
   await button('Add environment').click();
-  await environment().selectOption({ label: 'All' });
+  await chooseEnvironment(testApp.window, 'All environments');
 
   await window.getByLabel('URL').fill(`${base}/health`);
   await button('Send').click();
@@ -367,7 +367,7 @@ test('a full URL recorded under another environment is announced until the selec
     `Recorded under ${name} · selector moved to ${name}`,
   );
 
-  await environment().selectOption({ label: 'All' });
+  await chooseEnvironment(testApp.window, 'All environments');
   await expect(notice).toHaveCount(0);
 });
 
@@ -415,7 +415,7 @@ test('a send that lands after the form was replaced moves the select but announc
   await window.getByLabel('New environment name').fill(name);
   await window.getByLabel('New environment base address').fill(base);
   await button('Add environment').click();
-  await environment().selectOption({ label: 'All' });
+  await chooseEnvironment(testApp.window, 'All environments');
 
   await window.getByLabel('URL').fill(`${base}/health`);
   await button('Send').click();
@@ -426,7 +426,8 @@ test('a send that lands after the form was replaced moves the select but announc
   for (const res of held.splice(0)) res.end('late');
   await expect(button('Send')).toBeVisible();
   // The select still follows the recorded environment, as before this change.
-  await expect(environment().locator('option:checked')).toHaveText(
+  await expect(environmentPill(testApp.window)).toHaveAttribute(
+    'data-environment-label',
     `${name} — ${base}`,
   );
   await expect(window.getByTestId('detected-notice')).toHaveCount(0);
@@ -434,6 +435,7 @@ test('a send that lands after the form was replaced moves the select but announc
 
 // The row number of the saved environment with this name (as environments.spec.ts finds it).
 async function environmentRow(name: string): Promise<number> {
+  await openEnvironments(testApp.window);
   const values = await testApp.window
     .getByTestId('environments')
     .getByLabel(/^Environment name \d+$/)
@@ -494,7 +496,7 @@ test('the detected notice goes when its environment is deleted', async () => {
   await window.getByLabel('New environment name').fill(name);
   await window.getByLabel('New environment base address').fill(base);
   await button('Add environment').click();
-  await environment().selectOption({ label: 'All' });
+  await chooseEnvironment(testApp.window, 'All environments');
   await window.getByLabel('URL').fill(`${base}/health`);
   await button('Send').click();
   const notice = window.getByTestId('detected-notice');
@@ -502,7 +504,8 @@ test('the detected notice goes when its environment is deleted', async () => {
 
   await openEnvironments(window);
   await button(`Delete environment ${await environmentRow(name)}`).click();
-  await expect(environment().locator('option:checked')).not.toHaveText(
+  await expect(environmentPill(testApp.window)).not.toHaveAttribute(
+    'data-environment-label',
     new RegExp(`^${name}`),
   );
   await expect(notice).toHaveCount(0);

@@ -2,6 +2,8 @@
 // Request and response bodies are untrusted input: rendered as text only, never as HTML (AGENTS.md).
 import { ChevronRight } from 'lucide-react';
 import { RequestForm } from './request/request-form';
+import { EnvironmentsDialog } from './environment/environments-dialog';
+import { EnvironmentMenu } from './environment/environment-menu';
 import { CallPanel, type Opened } from './call/call-panel';
 import { type CurlOutcome, CurlView } from './call/curl-view';
 import { errorText } from './text';
@@ -74,7 +76,6 @@ import {
   type SavedRequestFolder,
   type SavedRequestListing,
   type EnvironmentView,
-  type SaveEnvironmentInput,
   type CallView,
   type DbStatusView,
   type RequestGroup,
@@ -1271,30 +1272,16 @@ export function App() {
           <h1>DigitalPigeon</h1>
         </div>
         <span className="spacer" />
-        <select
-          aria-label="Environment"
-          className="environment-select"
-          value={environmentId ?? ''}
-          onChange={(e) => {
+        <EnvironmentMenu
+          environments={environments}
+          environmentId={environmentId}
+          onChoose={(id) => {
             // A choice by the user ends the notice; the move made by followDetected does not (revision 2, R5).
             setDetected(null);
-            chooseEnvironment(e.target.value || null);
+            chooseEnvironment(id);
           }}
-        >
-          <option value="">All</option>
-          {environments.map((e) => (
-            <option key={e.id} value={e.id}>
-              {e.name} — {e.baseUrl}
-            </option>
-          ))}
-        </select>
-        <button
-          type="button"
-          aria-expanded={environmentsOpen}
-          onClick={() => setEnvironmentsOpen((open) => !open)}
-        >
-          Environments
-        </button>
+          onManage={() => setEnvironmentsOpen(true)}
+        />
       </header>
       {environmentsError ? (
         // Outside the editor, so a failed choice in the title bar shows with the editor closed (code review of
@@ -1308,17 +1295,17 @@ export function App() {
         </p>
       ) : null}
       {environmentsOpen ? (
-        <div className="environments-panel">
-          <EnvironmentsEditor
-            environments={environments}
-            onSave={(input) =>
-              afterEnvironmentChange(pigeon.saveEnvironment(input))
-            }
-            onDelete={(id) =>
-              afterEnvironmentChange(pigeon.deleteEnvironment(id))
-            }
-          />
-        </div>
+        <EnvironmentsDialog
+          environments={environments}
+          environmentId={environmentId}
+          onSave={(input) =>
+            afterEnvironmentChange(pigeon.saveEnvironment(input))
+          }
+          onDelete={(id) =>
+            afterEnvironmentChange(pigeon.deleteEnvironment(id))
+          }
+          onClose={() => setEnvironmentsOpen(false)}
+        />
       ) : null}
       <div className="body">
         <aside className="sidebar">
@@ -2059,113 +2046,6 @@ function SavedRequestList({
             </section>
           ),
         )}
-      </div>
-    </section>
-  );
-}
-
-// Saved environments, editable in place, and a row to add one (slice 5). Rows are listed by name; names may repeat.
-function EnvironmentsEditor({
-  environments,
-  onSave,
-  onDelete,
-}: {
-  environments: EnvironmentView[];
-  /** Resolves true when saved; on false the reason is shown and the fields keep what was typed. */
-  onSave: (input: SaveEnvironmentInput) => Promise<boolean>;
-  onDelete: (id: string) => Promise<boolean>;
-}) {
-  const [drafts, setDrafts] = useState<
-    Record<string, { name: string; baseUrl: string }>
-  >({});
-  const [newName, setNewName] = useState('');
-  const [newBaseUrl, setNewBaseUrl] = useState('');
-  const draftOf = (e: EnvironmentView) => drafts[e.id] ?? e;
-  const setDraft = (id: string, draft: { name: string; baseUrl: string }) =>
-    setDrafts((current) => ({ ...current, [id]: draft }));
-  const dropDraft = (id: string) =>
-    setDrafts(({ [id]: _dropped, ...rest }) => rest);
-
-  return (
-    <section data-testid="environments">
-      <h2>Environments</h2>
-      <ol>
-        {environments.map((e, index) => {
-          const n = index + 1;
-          const draft = draftOf(e);
-          return (
-            <li key={e.id} className="row">
-              <input
-                aria-label={`Environment name ${n}`}
-                value={draft.name}
-                onChange={(ev) =>
-                  setDraft(e.id, { ...draft, name: ev.target.value })
-                }
-              />
-              <input
-                aria-label={`Environment base address ${n}`}
-                value={draft.baseUrl}
-                onChange={(ev) =>
-                  setDraft(e.id, { ...draft, baseUrl: ev.target.value })
-                }
-              />
-              <button
-                type="button"
-                aria-label={`Save environment ${n}`}
-                onClick={async () => {
-                  if (await onSave({ id: e.id, ...draft })) {
-                    // Only the draft that was saved; one typed during the save stays.
-                    setDrafts(({ [e.id]: current, ...rest }) =>
-                      current === draft || current === undefined
-                        ? rest
-                        : { ...rest, [e.id]: current },
-                    );
-                  }
-                }}
-              >
-                Save
-              </button>
-              <button
-                type="button"
-                aria-label={`Delete environment ${n}`}
-                onClick={async () => {
-                  if (await onDelete(e.id)) dropDraft(e.id);
-                }}
-              >
-                Delete
-              </button>
-            </li>
-          );
-        })}
-      </ol>
-      <div className="row">
-        <input
-          aria-label="New environment name"
-          placeholder="Name"
-          value={newName}
-          onChange={(e) => setNewName(e.target.value)}
-        />
-        <input
-          aria-label="New environment base address"
-          placeholder="https://…"
-          value={newBaseUrl}
-          onChange={(e) => setNewBaseUrl(e.target.value)}
-        />
-        <button
-          type="button"
-          onClick={async () => {
-            const saved = { name: newName, baseUrl: newBaseUrl };
-            // Cleared only if unchanged since: typing during the save is kept (async state, slice 4 CR1/CR2).
-            if (await onSave(saved)) {
-              setNewName((current) => (current === saved.name ? '' : current));
-              setNewBaseUrl((current) =>
-                current === saved.baseUrl ? '' : current,
-              );
-            }
-          }}
-        >
-          Add environment
-        </button>
       </div>
     </section>
   );

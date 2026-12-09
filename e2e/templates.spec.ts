@@ -14,6 +14,7 @@ import {
   showRequest,
   showSidebarTab,
   expectFormBody,
+  chooseEnvironment,
 } from './support';
 
 let capture: CaptureServer;
@@ -97,10 +98,7 @@ test('a template opens into the form and sends to the active environment', async
   await window.getByLabel('New environment name').fill('capture');
   await window.getByLabel('New environment base address').fill(capture.url);
   await button('Add environment').click();
-  await button('Environments').click();
-  await window
-    .getByLabel('Environment', { exact: true })
-    .selectOption({ label: `capture — ${capture.url}/` });
+  await chooseEnvironment(window, `capture — ${capture.url}/`);
 
   await window.getByRole('tab', { name: 'Templates', exact: true }).click();
   await tree()

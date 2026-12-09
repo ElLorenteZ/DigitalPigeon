@@ -356,7 +356,7 @@ test.describe('the parts editor', () => {
     const entry = testApp.window
       .getByTestId('saved-requests')
       .getByRole('listitem')
-      .filter({ hasText: name });
+      .filter({ has: testApp.window.getByRole('button', { name }) });
     await expect(entry).toHaveCount(1);
 
     await window

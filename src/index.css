@@ -621,29 +621,68 @@ pre {
 }
 
 /* Folders of saved requests (ADR 0004): a name field to add one, then one heading per folder. */
+/* Screens 06 and 11: the Saved sidebar (saved-sidebar). */
+.saved .search-box {
+  margin: 0 6px 8px;
+}
+
 .new-folder {
   display: flex;
   gap: 6px;
-  margin-bottom: 8px;
+  margin: 0 6px 10px;
 }
 
-.new-folder input {
+.new-folder-field {
   flex: 1;
   min-width: 0;
-}
-
-.folder-head,
-.folder-confirm {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin-top: 10px;
+  gap: 8px;
+  padding: 0 10px;
+  background: var(--raised);
+  border: 1px dashed var(--border-strong);
+  border-radius: 8px;
 }
 
-.folder-head h3 {
+.new-folder-field svg {
+  color: var(--faint);
+  flex-shrink: 0;
+}
+
+.new-folder-field input {
   flex: 1;
   min-width: 0;
-  margin: 0;
+  border: none;
+  background: transparent;
+  padding-left: 0;
+}
+
+.new-folder-field input:focus {
+  outline: none;
+}
+
+.new-folder button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.folder-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+  padding: 0 6px;
+}
+
+.folder-head.renaming {
+  gap: 6px;
+  padding: 4px 6px;
+}
+
+.folder-head.renaming svg {
+  color: var(--muted);
+  flex-shrink: 0;
 }
 
 .folder-head input {
@@ -651,36 +690,156 @@ pre {
   min-width: 0;
 }
 
-.folder-confirm span {
-  flex: 1;
-  color: var(--err);
-}
-
-.saved-folder h3 {
-  margin: 10px 0 4px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--muted);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-
-.saved-list li {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.saved-list li > button:first-child {
+.folder-toggle {
   flex: 1;
   min-width: 0;
-  text-align: left;
-  border-color: transparent;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: none;
   background: transparent;
-  min-height: 44px;
+  padding: 6px 4px;
+  min-height: 0;
+  color: var(--muted);
+  text-align: left;
+}
+
+.folder-toggle:hover:not(:disabled) {
+  background: transparent;
+  color: var(--text);
+}
+
+.folder-name {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.folder-count {
+  padding: 0 6px;
+  border-radius: 8px;
+  background: var(--raised);
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 10px;
+}
+
+.folder-actions {
+  display: inline-flex;
+  gap: 2px;
+  opacity: 0;
+}
+
+.folder-head:hover .folder-actions,
+.folder-actions:focus-within {
+  opacity: 1;
+}
+
+.folder-actions .icon-button {
+  min-height: 24px;
+  width: 24px;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--faint);
+}
+
+.folder-confirm {
+  margin: 4px 6px 8px;
+  padding: 10px 12px;
+  border: 1px solid #f8717155;
+  border-radius: 8px;
+  background: #f871710f;
+}
+
+.folder-confirm p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.folder-confirm .lead {
+  color: var(--text);
+  font-weight: 500;
+  margin-bottom: 2px;
+}
+
+.confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.saved-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.saved-row {
+  position: relative;
+}
+
+.saved-open {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  padding: 8px 36px 8px 14px;
+  min-height: 48px;
+  text-align: left;
+}
+
+.saved-open:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.saved-open .row-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.saved-open .name {
+  color: var(--text);
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.saved-open .path {
+  color: var(--faint);
+  font-family: var(--mono);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.saved-row:hover > .row-delete,
+.saved-row .row-delete:focus-visible {
+  opacity: 1;
+}
+
+.saved-empty {
+  margin: 24px 6px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.saved-empty .lead {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
 }
 
 /* Main */

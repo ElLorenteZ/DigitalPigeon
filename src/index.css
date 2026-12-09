@@ -2396,6 +2396,41 @@ button.link {
   justify-content: flex-end;
 }
 
+/* Screen 04: a row's actions show on hover, on keyboard focus, or while the row is selected (search-results). The
+   buttons are hidden, not the cell, so the row keeps its width and border. */
+.results-table .row-actions > * {
+  opacity: 0;
+}
+
+.results-table tr:hover .row-actions > *,
+.results-table tr.selected .row-actions > *,
+.results-table .row-actions:focus-within > * {
+  opacity: 1;
+}
+
+.results-table input[type='checkbox'],
+.search-filters input[type='checkbox'] {
+  accent-color: var(--accent);
+}
+
+.results-table .sent-cell {
+  white-space: nowrap;
+}
+
+.search-results .note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.search-results .note svg {
+  flex-shrink: 0;
+}
+
+.search-filters .title-row {
+  padding: 0 6px 8px;
+}
+
 .row-actions button {
   min-height: 26px;
   font-size: 12px;

@@ -210,13 +210,24 @@ test('a call sent with only a Cookie is labelled Cookie in the facet, the table 
   await showSidebarTab(window, 'History');
   await searchBox().fill('/me');
   await expect(resultRows()).toHaveCount(1);
-  const option = facet('Auth header', 'Cookie: session=abc123');
+  // search-results (screen 04): auth values are masked to the scheme and the credential's last characters.
+  const option = facet('Auth header', 'Cookie …c123');
   await expect(option).toBeVisible();
-  await expect(resultRows().first()).toContainText('Cookie: session=abc123');
+  await expect(resultRows().first()).toContainText('Cookie …c123');
+  // Sent reads as the day and the time (screen 04).
+  await expect(resultRows().first().locator('.sent-cell')).toContainText(
+    /^Today /,
+  );
 
   await option.check();
-  await expect(results()).toContainText('Cookie: session=abc123');
-  await expect(results()).not.toContainText('Authorization: session');
+  await expect(results()).toContainText('Cookie …c123');
+  await expect(results()).not.toContainText('Authorization');
+  await expect(window.getByTestId('search-results')).not.toContainText(
+    'session=abc123',
+  );
+  await expect(window.locator('.search-filters')).not.toContainText(
+    'session=abc123',
+  );
 });
 
 // saved-request-folders, phase 3 (ADR 0004): the Folder facet selects the calls sent from the saved requests in a
@@ -367,4 +378,48 @@ test('T4 — the Folder chip keeps the name of a folder that has no calls any mo
   await expect(resultRows()).toHaveCount(0);
   await expect(button('Remove Folder Deleted folder')).toHaveCount(0);
   await expect(button(`Remove Folder ${name}`)).toBeVisible();
+});
+
+// search-results, code review 1: two credentials that mask alike are numbered the same way in the facet, the chips
+// and the summary, so the user can tell which filter a chip removes.
+test('two auth values that mask alike are told apart in the facet, the chips and the summary', async () => {
+  const { window } = testApp;
+  await showRequest(window);
+  await window.getByLabel('Method').selectOption('GET');
+  await showRequestTab(window, 'Headers');
+  const sendWith = async (auth: string) => {
+    capture.respondWith({ status: 200, body: Buffer.from('ok') });
+    await window.getByLabel('URL').fill(`${capture.url}/masked-alike`);
+    await window.getByLabel('Header value 1').fill(auth);
+    await button('Send').click();
+    await expect(window.getByTestId('result')).toContainText('200');
+  };
+  if (!(await window.getByLabel('Header name 1').isVisible())) {
+    await button('Add header').click();
+  }
+  await window.getByLabel('Header name 1').fill('Authorization');
+  await sendWith('Bearer one');
+  await sendWith('Bearer two');
+  await window.getByLabel('Header name 1').fill('');
+  await window.getByLabel('Header value 1').fill('');
+
+  await showSidebarTab(window, 'History');
+  await searchBox().fill('/masked-alike');
+  await expect(resultRows()).toHaveCount(2);
+  const authOption = (name: RegExp) =>
+    window
+      .getByRole('group', { name: 'Auth header' })
+      .getByRole('checkbox', { name });
+  await authOption(/^Bearer … \d+$/).check();
+  await authOption(/^Bearer … \(2\) \d+$/).check();
+  await expect(
+    window.getByRole('button', { name: 'Remove Auth Bearer …', exact: true }),
+  ).toHaveCount(1);
+  await expect(
+    window.getByRole('button', {
+      name: 'Remove Auth Bearer … (2)',
+      exact: true,
+    }),
+  ).toHaveCount(1);
+  await expect(results()).toContainText('Bearer … or Bearer … (2)');
 });

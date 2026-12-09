@@ -386,10 +386,10 @@ export function MethodBadge({ method }: { method: string }) {
   );
 }
 
-const startOfDay = (d: Date) =>
+export const startOfDay = (d: Date) =>
   new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 
-const dayLabel = (date: Date, today: number) => {
+export const dayLabel = (date: Date, today: number) => {
   const days = Math.round((today - startOfDay(date)) / 86_400_000);
   if (days === 0) return 'Today';
   if (days === 1) return 'Yesterday';

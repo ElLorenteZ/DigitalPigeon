@@ -1,30 +1,37 @@
 import type { SendDoc } from '../../core/call-schema';
-import { isMultipart } from '../call-text';
-import { BodyText } from './body-text';
+import { BodyText } from './body-view';
 import { HeaderTable } from './header-table';
-import { PartsList } from './parts-list';
+import { PartsList, isMultipart } from './parts-list';
 
-// The request a call sent, as recorded: its headers, then its parts and body. The call record shows it as a column;
-// the workspace shows it under the response's Request as sent tab.
+// The request as it was sent and recorded: headers, the parts of a multipart body, and the body. The call record's
+// column and the response's "Request as sent" tab (screen 01) show the same thing.
 export function RequestAsSent({
   request,
-  testId,
+  testIdPrefix,
 }: {
   request: SendDoc['request'];
-  /** Prefix for the test ids: `<testId>-headers`, `-parts`, `-body`. */
-  testId: string;
+  /** `call-request` on the call record, `sent-request` under a response. */
+  testIdPrefix: string;
 }) {
   const { headers, body } = request;
   return (
     <>
       <p className="label">Headers · {headers.length}</p>
-      <HeaderTable testId={`${testId}-headers`} headers={headers} />
+      <HeaderTable testId={`${testIdPrefix}-headers`} headers={headers} />
       <p className="label">Body</p>
       {body && isMultipart(headers) ? (
-        <PartsList testId={`${testId}-parts`} body={body} headers={headers} />
+        <PartsList
+          testId={`${testIdPrefix}-parts`}
+          body={body}
+          headers={headers}
+        />
       ) : null}
       {body ? (
-        <BodyText testId={`${testId}-body`} body={body} headers={headers} />
+        <BodyText
+          testId={`${testIdPrefix}-body`}
+          body={body}
+          headers={headers}
+        />
       ) : (
         <p className="empty">No body was sent with this request</p>
       )}

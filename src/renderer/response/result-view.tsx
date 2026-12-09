@@ -1,8 +1,8 @@
+import type { ReactNode } from 'react';
 import type { CompletionDoc, SendDoc } from '../../core/call-schema';
 import type { SendResult } from '../../shared/ipc-contract';
-import type { ReadableCall } from '../call-text';
 import { CompletionView } from './completion-view';
-import type { ReactNode } from 'react';
+import type { ReadableCall } from './call-text';
 
 export function ResultView({
   result,
@@ -31,7 +31,7 @@ export function ResultView({
           <CompletionView
             key={result.completion._id}
             completion={result.completion}
-            place="workspace"
+            recorded={false}
           />
         ) : null}
       </section>
@@ -53,9 +53,8 @@ export function ResultView({
           key={shown._id}
           completion={shown}
           strip={strip}
-          place="workspace"
           recordId={picked ? picked.sendId : result.send._id}
-          request={picked ? picked.request : result.send.request}
+          request={picked ? picked.send?.request : result.send.request}
         />
       ) : (
         <>
@@ -75,14 +74,14 @@ export type Picked = {
   resultId: string;
   sendId: string;
   completion: CompletionDoc | null;
-  /** The picked call's request, for the Request as sent tab; null until it loads. */
-  request: SendDoc['request'] | null;
   state: 'loading' | 'failed' | ReadableCall['state'];
+  /** The picked call as recorded, once loaded: its request is shown under "Request as sent". */
+  send?: SendDoc;
   message?: string;
 };
 
 // What the response area says for a picked call with no completion to show (code review of responses-strip, 3).
-function pickedText(picked: Picked): string {
+export function pickedText(picked: Picked): string {
   if (picked.state === 'loading') return 'Loading the response…';
   if (picked.state === 'in-flight') return 'In flight: no response yet';
   if (picked.state === 'failed') {

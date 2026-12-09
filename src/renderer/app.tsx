@@ -1,26 +1,28 @@
-// Renderer: request form, history list, database status. The response view is in ./response/.
+// Renderer: request form, response view, history list, database status.
 // Request and response bodies are untrusted input: rendered as text only, never as HTML (AGENTS.md).
+import { RequestForm } from './request/request-form';
+import { errorText } from './text';
 import {
   type ReadableCall,
   abbreviate,
+  sentTo,
   authLabel,
   codeText,
   durationText,
-  hostOf,
-  isMultipart,
   outcomeClass,
-  pathOf,
   shortId,
   statusClass,
   statusLabel,
-} from './call-text';
+} from './response/call-text';
 import { CompletionView } from './response/completion-view';
-import { readWholeBody } from './response/parts-list';
-import { ResponseChip, ResponsesStrip } from './response/responses-strip';
+import { isMultipart } from './response/parts-list';
+import {
+  type Outside,
+  ResponseChip,
+  ResponsesStrip,
+} from './response/responses-strip';
 import { RequestAsSent } from './response/request-as-sent';
 import { type Picked, ResultView } from './response/result-view';
-import { RequestForm } from './request/request-form';
-import { errorText } from './text';
 import { SaveBar } from './request/save-bar';
 import {
   DetectedNotice,
@@ -50,6 +52,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import type { StoredFile } from '../core/call-schema';
 import { toCurl } from '../core/curl';
 import { pigeon } from './api';
 import { formFromCall } from '../core/form-from-call';
@@ -65,6 +68,7 @@ import { type ParsedWsdl, groupPorts, parseWsdl } from '../core/wsdl';
 import { composeUrl, isPath } from '../core/url';
 import { buildWireRequest } from '../core/wire';
 import {
+  BODY_PAGE_BYTES,
   type MutationResult,
   type FacetOption,
   type SearchQuery,
@@ -887,9 +891,17 @@ export function App() {
     historyMark,
   );
   // The call on screen when it is not recorded under the selected environment: the strip leaves it out and says so.
-  const resultOutside =
+  const resultOutside: Outside | undefined =
     result?.ok && environment && result.send.environment?.id !== environment.id
-      ? environment.name
+      ? {
+          environment: environment.name,
+          host: sentTo(result.send.request.url),
+          method: result.send.request.method,
+          path: requestKeyOf(
+            result.send.request.method as Method,
+            result.send.request.url,
+          ).path,
+        }
       : undefined;
   const responses = responsesList.calls.filter(notHeld);
   // Again when the responses strip first appears: it loads after the result and pushes the body down (slice 7).
@@ -1138,13 +1150,7 @@ export function App() {
       setPickedFor(null);
       return;
     }
-    setPickedFor({
-      resultId,
-      sendId,
-      completion: null,
-      request: null,
-      state: 'loading',
-    });
+    setPickedFor({ resultId, sendId, completion: null, state: 'loading' });
     let next: Picked;
     try {
       const got = await pigeon.getCall(sendId);
@@ -1155,14 +1161,13 @@ export function App() {
               resultId,
               sendId,
               completion: call.completion ?? null,
-              request: call.send.request,
               state: call.state,
+              send: call.send,
             }
           : {
               resultId,
               sendId,
               completion: null,
-              request: null,
               state: 'failed',
               message: !got.ok
                 ? got.message
@@ -1175,7 +1180,6 @@ export function App() {
         resultId,
         sendId,
         completion: null,
-        request: null,
         state: 'failed',
         message: errorText(error),
       };
@@ -2165,6 +2169,28 @@ function CurlView({
   );
 }
 
+// Everything here is rendered as text: request and response content is untrusted (AGENTS.md).
+
+// A stored body, whole, for Edit. Page by page through readBody; a short or failed read is an error.
+async function readWholeBody(body: StoredFile): Promise<Uint8Array> {
+  const whole = new Uint8Array(body.length);
+  let offset = 0;
+  while (offset < body.length) {
+    const got = await pigeon.readBody({
+      fileId: body.fileId,
+      offset,
+      length: Math.min(BODY_PAGE_BYTES, body.length - offset),
+    });
+    if (!got.ok) throw new Error(got.message);
+    if (got.bytes.length === 0) {
+      throw new Error(`The stored body ${body.fileId} ends early`);
+    }
+    whole.set(got.bytes, offset);
+    offset += got.bytes.length;
+  }
+  return whole;
+}
+
 function CallPanel({
   call,
   canReplay,
@@ -2328,7 +2354,10 @@ function CallPanel({
               sent {call.send.sentAt.toLocaleTimeString()}
             </span>
           </div>
-          <RequestAsSent request={call.send.request} testId="call-request" />
+          <RequestAsSent
+            request={call.send.request}
+            testIdPrefix="call-request"
+          />
         </div>
         <div className="call-column">
           {call.completion ? (
@@ -2343,7 +2372,6 @@ function CallPanel({
                 key={call.completion._id}
                 completion={call.completion}
                 heading={false}
-                place="record"
               />
             </>
           ) : (
@@ -2966,6 +2994,19 @@ const dayLabel = (date: Date, today: number) => {
   if (days === 1) return 'Yesterday';
   return date.toLocaleDateString();
 };
+
+const parsedUrl = (url: string) => {
+  try {
+    return new URL(url);
+  } catch {
+    return null;
+  }
+};
+const pathOf = (url: string) => {
+  const u = parsedUrl(url);
+  return u ? `${u.pathname}${u.search}` : url;
+};
+const hostOf = (url: string) => parsedUrl(url)?.host ?? '';
 
 function outcome(call: Exclude<CallView, { state: 'unreadable' }>): string {
   if (call.state === 'in-flight') return 'in flight';

@@ -1,16 +1,5 @@
-import {
-  type BodyFormatter,
-  type BodyKind,
-  bodyKind,
-  createFormatter,
-} from '../../core/body-format';
-import type { StoredBody, StoredFile } from '../../core/call-schema';
-import { BODY_PAGE_BYTES } from '../../shared/ipc-contract';
-import { pigeon } from '../api';
-import { textDecoder } from '../call-text';
-import { monaco, setModel, useBodyEditor } from '../monaco';
-import type { Row } from '../request/form-state';
-import { errorText } from '../text';
+// The body views: a body in its document is shown whole, one in a file a page at a time, both in a read-only Monaco
+// editor. Bodies are untrusted input and are shown as text only (AGENTS.md).
 import {
   Component,
   type ErrorInfo,
@@ -21,16 +10,35 @@ import {
   useRef,
   useState,
 } from 'react';
+import { createPortal } from 'react-dom';
+import type { StoredBody, StoredFile } from '../../core/call-schema';
+import {
+  type BodyFormatter,
+  type BodyKind,
+  bodyKind,
+  createFormatter,
+} from '../../core/body-format';
+import { BODY_PAGE_BYTES } from '../../shared/ipc-contract';
+import { pigeon } from '../api';
+import { monaco, setModel, useBodyEditor } from '../monaco';
+import type { Row } from '../request/form-state';
+import { errorText } from '../text';
+
+// ignoreBOM keeps a byte order mark in the decoded text: dropping one would hide bytes the record holds.
+const textDecoder = () => new TextDecoder('utf-8', { ignoreBOM: true });
 
 // A body in its document is shown whole; one in a file is shown a page at a time.
 export function BodyText({
   testId,
   body,
   headers,
+  controls = null,
 }: {
   testId: string;
   body: StoredBody;
   headers: Row[];
+  /** Where the Pretty / Raw switch is drawn, such as the response tab row; beside the body when absent. */
+  controls?: HTMLElement | null;
 }) {
   return (
     // Keyed per body: a body that failed to show must not leave its error on the next call opened in the same place
@@ -43,9 +51,15 @@ export function BodyText({
           testId={testId}
           file={body}
           kind={bodyKind(headers)}
+          controls={controls}
         />
       ) : (
-        <InlineBodyText testId={testId} bytes={body} kind={bodyKind(headers)} />
+        <InlineBodyText
+          testId={testId}
+          bytes={body}
+          kind={bodyKind(headers)}
+          controls={controls}
+        />
       )}
     </BodyBoundary>
   );
@@ -99,10 +113,12 @@ function InlineBodyText({
   testId,
   bytes,
   kind,
+  controls,
 }: {
   testId: string;
   bytes: Uint8Array;
   kind: BodyKind;
+  controls: HTMLElement | null;
 }) {
   // Pretty is the default for each body shown; a choice made on one body does not carry to the next.
   const [choice, setChoice] = useState({ bytes, view: 'pretty' as View });
@@ -120,9 +136,10 @@ function InlineBodyText({
         testId={testId}
         kind={kind}
         view={view}
-        bom={text.startsWith('\uFEFF')}
         onChange={setView}
+        controls={controls}
       />
+      <BomNote testId={testId} bom={text.startsWith('\uFEFF')} />
       <MonacoBody
         testId={testId}
         text={shown}
@@ -139,35 +156,41 @@ const languageOf = (kind: BodyKind) => (kind === 'raw' ? 'plaintext' : kind);
 const BOM_NOTE =
   'The recorded text starts with a byte order mark (U+FEFF), which is not drawn.';
 
-// Pretty is a display of the recorded text; Raw is the recorded text itself. A raw-kind body has no switch, and
-// shows the byte order mark note on its own when it has one.
+// Stays above the body wherever the switch is drawn, for every kind of body.
+function BomNote({ testId, bom }: { testId: string; bom: boolean }) {
+  return bom ? (
+    <p data-testid={`${testId}-bom`} className="body-note">
+      {BOM_NOTE}
+    </p>
+  ) : null;
+}
+
+// Pretty is a display of the recorded text; Raw is the recorded text itself. A raw-kind body has no switch. With
+// `controls` (the response tab row, screens 01 and 02) the switch is drawn there and its sentence is read out only.
 function BodyViewLabel({
   testId,
   kind,
   view,
-  bom,
   onChange,
+  controls,
 }: {
   testId: string;
   kind: BodyKind;
   view: View;
-  bom: boolean;
   onChange: (view: View) => void;
+  controls: HTMLElement | null;
 }) {
-  if (kind === 'raw') {
-    return bom ? (
-      <p data-testid={`${testId}-view`} data-view="raw">
-        {BOM_NOTE}
-      </p>
-    ) : null;
-  }
-  return (
+  if (kind === 'raw') return null;
+  const label = (
     <div className="row body-view">
-      <span data-testid={`${testId}-view`} data-view={view}>
+      <span
+        data-testid={`${testId}-view`}
+        data-view={view}
+        className={controls ? 'sr-only' : undefined}
+      >
         {view === 'pretty'
           ? 'Pretty-printed for reading; Raw shows the recorded text.'
           : 'Raw: the recorded text.'}
-        {bom ? ` ${BOM_NOTE}` : null}
       </span>
       <button
         type="button"
@@ -185,6 +208,7 @@ function BodyViewLabel({
       </button>
     </div>
   );
+  return controls ? createPortal(label, controls) : label;
 }
 
 function MonacoBody({
@@ -232,10 +256,12 @@ function PagedBodyText({
   testId,
   file,
   kind,
+  controls,
 }: {
   testId: string;
   file: StoredFile;
   kind: BodyKind;
+  controls: HTMLElement | null;
 }) {
   // Decoded pages, kept so a switch between Pretty and Raw can rebuild the model from them.
   const pages = useRef<string[]>([]);
@@ -361,9 +387,10 @@ function PagedBodyText({
         testId={testId}
         kind={kind}
         view={view}
-        bom={bom}
         onChange={setView}
+        controls={controls}
       />
+      <BomNote testId={testId} bom={bom} />
       <div
         ref={host}
         className="body-editor"

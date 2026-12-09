@@ -1098,6 +1098,10 @@ button.save.has-changes svg {
   font-size: 12px;
 }
 
+.response-header .meta svg {
+  color: var(--faint);
+}
+
 .status-pill {
   display: inline-flex;
   align-items: center;
@@ -1134,10 +1138,6 @@ button.save.has-changes svg {
 .response-header .meta,
 .recorded-chip {
   white-space: nowrap;
-}
-
-.response-header .meta svg {
-  color: var(--faint);
 }
 
 .recorded-chip {
@@ -1215,6 +1215,36 @@ button.save.has-changes svg {
   background: var(--raised);
   color: var(--text);
   font-weight: 500;
+}
+
+/* Screens 01 and 02: on the response tab row the switch sits at the right end, hidden with the Body tab's panel. */
+.tab-controls {
+  margin-left: auto;
+  align-self: center;
+}
+
+.tab-controls[hidden] {
+  display: none;
+}
+
+.tab-controls .body-view {
+  margin: 0;
+  padding: 3px;
+  gap: 2px;
+  background: var(--surface);
+  border-radius: 7px;
+}
+
+.tab-controls .body-view button {
+  font-size: 11px;
+  min-height: 22px;
+  border-radius: 5px;
+}
+
+.body-note {
+  margin: 0 0 8px;
+  color: var(--faint);
+  font-size: 11px;
 }
 
 /* Call record (screen 02) */
@@ -1373,7 +1403,9 @@ button.save.has-changes svg {
   margin: 0;
 }
 
-.call-column .label {
+/* The request as sent reads the same in the call record's column and under the response's tab. */
+.call-column .label,
+.response [role='tabpanel'] .label {
   color: var(--faint);
   font-size: 10px;
   font-weight: 600;
@@ -1403,7 +1435,15 @@ button.save.has-changes svg {
 }
 
 /* Responses to this request (slice 7, screen 01 "Responses Strip"; screen 02 "Other responses"). */
-.responses-strip,
+/* Screens 01, 09 and 11: the row of chips, and under it the notice for a call outside the selected environment. */
+.responses-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 10px 0 2px;
+}
+
+.responses-strip .strip-row,
 .other-responses {
   display: flex;
   flex-wrap: nowrap;
@@ -1475,11 +1515,23 @@ button.save.has-changes svg {
 .response-chip,
 .strip-label,
 .strip-toggle,
+.strip-split,
 .other-responses .label {
   flex-shrink: 0;
 }
 
-/* Split by auth (history-grouping): a pressed toggle, as the segmented buttons. */
+.responses-strip .strip-row {
+  margin: 0;
+}
+
+/* Split by auth (history-grouping) as screen 09's switch, at the row's right end, with the auth it keeps. */
+.strip-split {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
 .strip-toggle {
   min-height: 24px;
   padding: 0 10px;
@@ -1490,10 +1542,89 @@ button.save.has-changes svg {
   font-size: 12px;
 }
 
+/* The History sidebar's Split by auth (slice 7) keeps the pressed toggle; only the strip's is a switch. */
 .strip-toggle[aria-pressed='true'] {
   background: var(--accent-soft);
   border-color: var(--accent);
   color: var(--text);
+}
+
+.responses-strip .strip-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 2px;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+}
+
+.responses-strip .strip-toggle:hover:not(:disabled) {
+  background: transparent;
+  color: var(--text);
+}
+
+.responses-strip .strip-toggle .switch {
+  display: inline-flex;
+  width: 28px;
+  height: 16px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--border-strong);
+}
+
+.responses-strip .strip-toggle .knob {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--muted);
+  transition: transform 0.12s;
+}
+
+.responses-strip .strip-toggle[aria-pressed='true'] .switch {
+  background: var(--accent);
+}
+
+.responses-strip .strip-toggle[aria-pressed='true'] .knob {
+  background: #06221c;
+  transform: translateX(12px);
+}
+
+.auth-key {
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: var(--raised);
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+/* Screen 11: the call on screen is not recorded under the selected environment. */
+.strip-notice {
+  display: flex;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #fbbf2414;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.strip-notice svg {
+  flex-shrink: 0;
+  color: var(--warn);
+}
+
+.strip-notice > span {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.strip-notice strong {
+  color: var(--warn);
+  font-weight: 500;
 }
 
 /* Delete with Undo (slice 8; screen 02 Delete, screen 03 row 3 toast). */
@@ -1532,22 +1663,38 @@ button.save.has-changes svg {
   padding-right: 36px;
 }
 
+/* Screen 01: one bordered chip holding the pick button and its ×, tinted when its response is shown. */
 .chip-group {
   display: inline-flex;
   align-items: center;
   flex-shrink: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--raised);
+}
+
+.chip-group[data-pressed='true'] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.chip-group .response-chip,
+.chip-group .response-chip[aria-pressed='true'],
+.chip-group .chip-delete {
+  border: none;
+  background: transparent;
 }
 
 .chip-group .response-chip {
-  border-top-right-radius: 0;
-  border-bottom-right-radius: 0;
+  padding-right: 4px;
 }
 
 .chip-delete {
-  min-height: 34px;
-  padding: 0 8px;
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 8px 0 4px;
   border-radius: 0 8px 8px 0;
-  border-left: none;
   color: var(--faint);
 }
 

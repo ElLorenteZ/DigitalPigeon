@@ -168,7 +168,21 @@ test('the strip and Other responses list the selected environment only; a call o
   await send(`${z.url}/api/orders`);
   await expect(select().locator('option:checked')).toHaveText(yLabel());
   await expect(strip()).toContainText('Y — this call is not in Y');
+  // Screen 11: the notice names where the call went and what the strip lists instead (response-panel).
+  await expect(strip()).toContainText(
+    `It was sent to ${new URL(z.url).host}. The strip lists the Y responses of GET /api/orders`,
+  );
   await expect(strip()).toBeInViewport();
+  // Split by auth narrows what the strip lists, and the notice says so (response-panel, code review 2, item 4).
+  const split = strip().getByRole('button', { name: 'Split by auth' });
+  await split.click();
+  await expect(split).toHaveAttribute('aria-pressed', 'true');
+  await expect(strip()).toContainText(
+    'The strip lists the Y responses of GET /api/orders sent with no auth;',
+  );
+  await split.click();
+  await expect(split).toHaveAttribute('aria-pressed', 'false');
+  await expect(strip()).not.toContainText('sent with');
   await choose('All');
   await expect(strip()).not.toContainText('this call is not in');
   await expect(strip()).toContainText(`${await responsesCount(false)} kept`);

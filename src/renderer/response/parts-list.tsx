@@ -1,32 +1,19 @@
-import type { StoredBody, StoredFile } from '../../core/call-schema';
-import { type PartSummary, createPartScanner } from '../../core/multipart';
-import { BODY_PAGE_BYTES } from '../../shared/ipc-contract';
-import { pigeon } from '../api';
-import { boundaryOf } from '../call-text';
-import { errorText, sizeText } from '../text';
 import { useEffect, useMemo, useState } from 'react';
+import type { StoredBody } from '../../core/call-schema';
+import {
+  type PartSummary,
+  createPartScanner,
+  multipartBoundary,
+} from '../../core/multipart';
+import { pigeon } from '../api';
+import { errorText, sizeText } from '../text';
 
-// Everything here is rendered as text: request and response content is untrusted (AGENTS.md).
-
-// A stored body, whole, for Edit. Page by page through readBody; a short or failed read is an error.
-export async function readWholeBody(body: StoredFile): Promise<Uint8Array> {
-  const whole = new Uint8Array(body.length);
-  let offset = 0;
-  while (offset < body.length) {
-    const got = await pigeon.readBody({
-      fileId: body.fileId,
-      offset,
-      length: Math.min(BODY_PAGE_BYTES, body.length - offset),
-    });
-    if (!got.ok) throw new Error(got.message);
-    if (got.bytes.length === 0) {
-      throw new Error(`The stored body ${body.fileId} ends early`);
-    }
-    whole.set(got.bytes, offset);
-    offset += got.bytes.length;
-  }
-  return whole;
-}
+export const boundaryOf = (headers: readonly (readonly [string, string])[]) =>
+  multipartBoundary(
+    headers.find(([name]) => name.toLowerCase() === 'content-type')?.[1] ?? '',
+  );
+export const isMultipart = (headers: readonly (readonly [string, string])[]) =>
+  boundaryOf(headers) !== undefined;
 
 type PartsOutcome =
   | { state: 'loading' }

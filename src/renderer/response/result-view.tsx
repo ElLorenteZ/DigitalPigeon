@@ -30,8 +30,8 @@ export function ResultView({
             lead="Response received but NOT recorded"
             testId="not-recorded"
           >
-            The database went away mid-call. The response is shown below, but it
-            is not in History and cannot be replayed. ({result.error.message})
+            The response is shown below, but it could not be stored: in History
+            the call stays without a response, as an interrupted record.
           </StateNotice>
         ) : (
           <p>Not sent: {result.error.message}</p>

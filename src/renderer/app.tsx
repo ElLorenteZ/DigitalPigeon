@@ -1619,7 +1619,11 @@ export function App() {
               <CurlView testId="form-curl" outcome={formCurl} />
             </div>
             <SystemNotice status={status} />
-            {inFlight ? <InFlightNotice /> : null}
+            {inFlight && !notSent ? (
+              <InFlightNotice
+                recorded={shownHistory.some((c) => c.state === 'in-flight')}
+              />
+            ) : null}
             <div ref={resultRegion}>
               {notSent ? (
                 <NotSentPanel />
@@ -1903,7 +1907,7 @@ function SystemNotice({ status }: { status: StatusView | null }) {
 }
 
 // Screen 03, "Request in flight": how long the send has waited, and that History already holds it.
-function InFlightNotice() {
+function InFlightNotice({ recorded }: { recorded: boolean }) {
   const [started] = useState(() => Date.now());
   const [now, setNow] = useState(started);
   useEffect(() => {
@@ -1915,13 +1919,16 @@ function InFlightNotice() {
       <p className="waiting">
         Waiting for response… {((now - started) / 1000).toFixed(1)} s
       </p>
-      <StateNotice
-        tone="info"
-        icon={Hourglass}
-        lead="Already in History as “in flight”"
-      >
-        If the app closes now, the call stays as an interrupted record.
-      </StateNotice>
+      {/* Only once History lists a call in flight: a send refused before recording never claims it (code review 1). */}
+      {recorded ? (
+        <StateNotice
+          tone="info"
+          icon={Hourglass}
+          lead="Already in History as “in flight”"
+        >
+          If the app closes now, the call stays as an interrupted record.
+        </StateNotice>
+      ) : null}
     </div>
   );
 }

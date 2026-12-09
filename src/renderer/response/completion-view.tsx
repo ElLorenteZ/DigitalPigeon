@@ -70,23 +70,22 @@ export function CompletionView({
         </p>
         {request && layout === 'tabs' ? (
           <>
-            <div role="tablist" aria-label="Response" className="tabs">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={tab === 'request'}
-                onClick={() => {
-                  setTab(tab === 'request' ? 'body' : 'request');
-                  setRequestShown(true);
-                }}
-              >
-                Request as sent{' '}
-                <span className="count">{request.headers.length}</span>
-              </button>
-            </div>
+            {/* One section, so a disclosure rather than a lone tab (code review 1). */}
+            <button
+              type="button"
+              className="secondary"
+              aria-expanded={tab === 'request'}
+              onClick={() => {
+                setTab(tab === 'request' ? 'body' : 'request');
+                setRequestShown(true);
+              }}
+            >
+              Request as sent{' '}
+              <span className="count">{request.headers.length}</span>
+            </button>
             {requestShown ? (
               <div
-                role="tabpanel"
+                role="region"
                 aria-label="Request as sent"
                 hidden={tab !== 'request'}
               >

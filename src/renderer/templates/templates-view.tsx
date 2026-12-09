@@ -344,7 +344,11 @@ export function ImportDialog({
           <StateNotice
             tone="err"
             icon={FileX}
-            lead={`Not a valid ${kind === 'wsdl' ? 'WSDL' : 'OpenAPI file'} — nothing was imported`}
+            lead={
+              file.error === 'The file could not be read'
+                ? 'The file could not be read — nothing was imported'
+                : `Not a valid ${kind === 'wsdl' ? 'WSDL' : 'OpenAPI file'} — nothing was imported`
+            }
             role="alert"
           >
             {file.error} Fix the file and import again.
@@ -454,10 +458,10 @@ export function ImportDialog({
           <StateNotice
             tone="err"
             icon={FileX}
-            lead="The file could not be read — nothing was imported"
+            lead="Import failed — nothing was imported"
             role="alert"
           >
-            {importError} Fix the file and import again.
+            {importError}
           </StateNotice>
         ) : null}
         <div className="dialog-footer">

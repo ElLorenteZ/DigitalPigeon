@@ -408,6 +408,10 @@ function PagedBodyText({
             {/* Screen 03, "Large body, paged" (system-states). */}
             Showing {sizeText(loaded)} of {sizeText(file.length)} · stored in
             full
+            {/* When both round alike, how much is left keeps it from reading as loaded (code review 1). */}
+            {sizeText(loaded) === sizeText(file.length)
+              ? ` · ${remaining.toLocaleString()} bytes left`
+              : ''}
           </span>{' '}
           <button
             type="button"

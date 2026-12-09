@@ -78,3 +78,20 @@ $ LC_ALL=C grep -rln $'\xef\xbb\xbf' src e2e test-support
 | Full URL recorded under an environment | 11 | `environments.spec.ts` (detected notice) |
 
 PASS. **Drift:** none.
+
+## Code review fixes — pass 1 (2026-12-09)
+
+9 findings. Fixed: import-error lead "Import failed — nothing was imported" (no "fix the file"); not-recorded card no
+longer claims the call is absent from History or names a cause, and drops the repeated message; the in-flight History
+claim shows only once History lists a call in flight, and not beside the Not-sent panel; the ERR "Request as sent"
+is a disclosure button, not a lone tab; a read failure gets its own lead; the paged line adds the bytes left when both
+sizes round alike. Accepted: "Nothing here yet" (screen 03's wording); folder-name explanation keyed on the server's
+message text (a code needs `src/core`).
+
+```
+$ npx playwright test e2e/responses.spec.ts e2e/request-header.spec.ts e2e/templates.spec.ts e2e/bodies.spec.ts \
+    e2e/server-unreachable.spec.ts e2e/request-editors.spec.ts
+  57 passed (43.0s)
+```
+
+No red runs and no full suite were run on these fixes (usage limit reached); no review pass on them.

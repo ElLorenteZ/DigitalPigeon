@@ -316,7 +316,7 @@ test('a response that was received but not recorded shows no Recorded chip', asy
     await expect(result).toContainText('Response received but NOT recorded');
     // system-states (screen 03): what it means.
     await expect(result.getByTestId('not-recorded')).toContainText(
-      'not in History and cannot be replayed',
+      'could not be stored',
     );
     await expect(result.getByTestId('response-status')).toContainText('203');
     await expect(result.getByTestId('response-recorded')).toHaveCount(0);
@@ -335,6 +335,6 @@ test('a network error shows its Recorded chip and the request it sent', async ()
   await button('Send').click();
   await expect(result.getByTestId('response-error')).toBeVisible();
   await expect(result.getByTestId('response-recorded')).toContainText('#');
-  await result.getByRole('tab', { name: /^Request as sent/ }).click();
+  await result.getByRole('button', { name: /^Request as sent/ }).click();
   await expect(result.getByTestId('sent-request-headers')).toBeVisible();
 });

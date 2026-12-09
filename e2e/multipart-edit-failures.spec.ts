@@ -141,11 +141,15 @@ test('when two Edits overlap, the form holds the later one whichever read finish
   await showSidebarTab(testApp.window, 'History');
   await history().nth(1).getByRole('button').first().click();
   await expect(panel.getByTestId('call-request-line')).toContainText('/from-a');
-  await panel.getByRole('button', { name: 'Edit', exact: true }).click();
+  await panel
+    .getByRole('button', { name: 'Edit & resend', exact: true })
+    .click();
 
   await history().nth(0).getByRole('button').first().click();
   await expect(panel.getByTestId('call-request-line')).toContainText('/from-b');
-  await panel.getByRole('button', { name: 'Edit', exact: true }).click();
+  await panel
+    .getByRole('button', { name: 'Edit & resend', exact: true })
+    .click();
   await expect(window.getByLabel('Part value 1')).toHaveValue('from-b');
 
   held.release();
@@ -169,7 +173,9 @@ test('a failed read during Edit shows the reason and leaves the form as it was',
   await showSidebarTab(testApp.window, 'History');
   await history().nth(0).getByRole('button').first().click();
   await expect(panel.getByTestId('call-request-line')).toContainText('/from-c');
-  await panel.getByRole('button', { name: 'Edit', exact: true }).click();
+  await panel
+    .getByRole('button', { name: 'Edit & resend', exact: true })
+    .click();
 
   await expect(panel.getByTestId('call-edit-error')).toContainText(
     `The stored body ${c.fileId} is missing`,
@@ -192,7 +198,9 @@ test('a change to the form while Edit reads a stored body keeps the change', asy
   await showSidebarTab(testApp.window, 'History');
   await history().nth(0).getByRole('button').first().click();
   await expect(panel.getByTestId('call-request-line')).toContainText('/from-d');
-  await panel.getByRole('button', { name: 'Edit', exact: true }).click();
+  await panel
+    .getByRole('button', { name: 'Edit & resend', exact: true })
+    .click();
   await expect(panel.getByTestId('call-edit-status')).toHaveText(
     'Loading the call into the form…',
   );

@@ -126,7 +126,11 @@ test('a path goes to the chosen environment, a switch takes effect at once, and 
 
   await history.nth(1).getByRole('button').first().click();
   await expect(panel.getByTestId('call-environment')).toHaveText(
-    `Environment: alpha — ${a.url}/api`,
+    `env: alpha — ${a.url}/api`,
+  );
+  await expect(panel.getByTestId('call-environment')).toHaveAttribute(
+    'title',
+    `${a.url}/api`,
   );
 
   // Editing alpha leaves the earlier call as it was recorded.
@@ -142,7 +146,11 @@ test('a path goes to the chosen environment, a switch takes effect at once, and 
   await history.first().getByRole('button').first().click();
   await history.nth(1).getByRole('button').first().click();
   await expect(panel.getByTestId('call-environment')).toHaveText(
-    `Environment: alpha — ${a.url}/api`,
+    `env: alpha — ${a.url}/api`,
+  );
+  await expect(panel.getByTestId('call-environment')).toHaveAttribute(
+    'title',
+    `${a.url}/api`,
   );
 
   // Copy as curl from the form composes with the environment the select shows.
@@ -219,7 +227,11 @@ test('a full URL under an environment moves the select to it and records it; a U
   );
   await history.first().getByRole('button').first().click();
   await expect(panel.getByTestId('call-environment')).toHaveText(
-    `Environment: detected — ${c.url}/det`,
+    `env: detected — ${c.url}/det`,
+  );
+  await expect(panel.getByTestId('call-environment')).toHaveAttribute(
+    'title',
+    `${c.url}/det`,
   );
 
   // The choice is stored like a manual one: a reload opens on it.
@@ -267,7 +279,11 @@ test('a choice made while a full-URL send is in flight is kept when the send is 
     await select.selectOption({ label: 'All' });
     await history.first().getByRole('button').first().click();
     await expect(panel.getByTestId('call-environment')).toHaveText(
-      `Environment: heldmatch — ${c.url}/held`,
+      `env: heldmatch — ${c.url}/held`,
+    );
+    await expect(panel.getByTestId('call-environment')).toHaveAttribute(
+      'title',
+      `${c.url}/held`,
     );
   } finally {
     held.release();

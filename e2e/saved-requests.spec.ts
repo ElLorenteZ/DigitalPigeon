@@ -293,21 +293,29 @@ test('one saved request goes to whichever environment is chosen, and calls keep 
   await select.selectOption({ label: 'All' });
   await history().nth(1).getByRole('button').first().click();
   await expect(panel.getByTestId('call-environment')).toHaveText(
-    `Environment: first — ${capture.url}/v1`,
+    `env: first — ${capture.url}/v1`,
+  );
+  await expect(panel.getByTestId('call-environment')).toHaveAttribute(
+    'title',
+    `${capture.url}/v1`,
   );
   await expect(panel.getByTestId('call-saved-request')).toHaveText(
     'From saved request: Orders',
   );
 
   // Replay of the first call goes where it went, and keeps both.
-  await button('Replay').click();
+  await button('Resend exactly').click();
   await expect(rowName(history().first())).toHaveAccessibleName(
     containing(`GET ${capture.url}/v1/orders — 200`),
   );
   expect(capture.requests).toHaveLength(2);
   await history().first().getByRole('button').first().click();
   await expect(panel.getByTestId('call-environment')).toHaveText(
-    `Environment: first — ${capture.url}/v1`,
+    `env: first — ${capture.url}/v1`,
+  );
+  await expect(panel.getByTestId('call-environment')).toHaveAttribute(
+    'title',
+    `${capture.url}/v1`,
   );
   await expect(panel.getByTestId('call-saved-request')).toHaveText(
     'From saved request: Orders',
@@ -315,7 +323,9 @@ test('one saved request goes to whichever environment is chosen, and calls keep 
 
   // Edit of the first call: unlinked, path restored; saved as a new request that follows the environment.
   await history().nth(2).getByRole('button').first().click();
-  await panel.getByRole('button', { name: 'Edit', exact: true }).click();
+  await panel
+    .getByRole('button', { name: 'Edit & resend', exact: true })
+    .click();
   await expect(window.getByLabel('URL')).toHaveValue('/orders');
   await expect(window.getByTestId('saved-request-link')).toHaveCount(0);
   await showRequestTab(testApp.window, 'Headers');

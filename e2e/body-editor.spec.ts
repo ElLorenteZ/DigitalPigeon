@@ -89,7 +89,9 @@ const editRecordedCall = async (
     .first()
     .click();
   await expect(panel().getByTestId('call-request-line')).toContainText(path);
-  await panel().getByRole('button', { name: 'Edit', exact: true }).click();
+  await panel()
+    .getByRole('button', { name: 'Edit & resend', exact: true })
+    .click();
   await expect(testApp.window.getByLabel('URL')).toHaveValue(
     `${capture.url}${path}`,
   );
@@ -229,7 +231,9 @@ test('Edit of a call replaces a JSON body already in the form, and typing edits 
     .getByRole('button')
     .first()
     .click();
-  await panel().getByRole('button', { name: 'Edit', exact: true }).click();
+  await panel()
+    .getByRole('button', { name: 'Edit & resend', exact: true })
+    .click();
   await expect(testApp.window.getByLabel('URL')).toHaveValue(
     `${capture.url}/replaced`,
   );

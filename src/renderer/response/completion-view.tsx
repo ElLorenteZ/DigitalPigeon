@@ -20,7 +20,13 @@ export function CompletionView({
   recordId,
   request,
   recorded = true,
+  layout = 'tabs',
 }: {
+  /**
+   * 'stacked' is screen 02's response column: headers, then the body with Pretty / Raw beside its label. It draws no
+   * header row, strip or tabs, so `heading`, `strip`, `recordId`, `request` and `recorded` do not apply to it.
+   */
+  layout?: 'tabs' | 'stacked';
   completion: CompletionDoc;
   /** False for a response that arrived but could not be stored: it shows no Recorded chip. */
   recorded?: boolean;
@@ -54,6 +60,24 @@ export function CompletionView({
     );
   }
   const { status, headers, body } = completion.response;
+  if (layout === 'stacked') {
+    return (
+      <div className="response stacked">
+        <p className="label">Headers · {headers.length}</p>
+        <HeaderTable testId="response-headers" headers={headers} />
+        <div className="label-row">
+          <p className="label">Body</p>
+          <span ref={setControls} className="body-controls" />
+        </div>
+        <BodyText
+          testId="response-body"
+          body={body}
+          headers={headers}
+          controls={controls}
+        />
+      </div>
+    );
+  }
   return (
     <div className="response">
       <div className="response-header">

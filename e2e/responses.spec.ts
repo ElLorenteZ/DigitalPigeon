@@ -195,7 +195,11 @@ test('Split by auth keeps only the responses sent with the same auth, here and o
     const others = window
       .getByTestId('call-panel')
       .getByTestId('other-responses');
-    await expect(others).toContainText('Authorization: Bearer A');
+    // call-record: the label names the auth as the strip does, without a short credential.
+    await expect(others).toContainText(
+      'Other responses to GET /split-by-auth · Bearer …',
+    );
+    await expect(others).not.toContainText('Bearer A');
     await expect(others.getByRole('button')).toHaveCount(1);
     await expect(others.getByRole('button', { name: /201/ })).toBeVisible();
 
@@ -235,7 +239,6 @@ test('the Recorded chip shows the id of the call on screen, and of a response pi
       .getByRole('button', { name: new RegExp(`^GET .*${path} — ${status}`) })
       .click();
     const id = window
-      .getByTestId('call-panel')
       .getByRole('navigation', { name: 'Breadcrumb' })
       .locator('code');
     await expect(id).toHaveText(/^#/);

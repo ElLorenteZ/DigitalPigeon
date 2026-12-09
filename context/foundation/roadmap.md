@@ -1,7 +1,7 @@
 ---
 produced-by: lz-roadmap
 current-milestone: M3
-updated: 2026-12-06
+updated: 2026-12-09
 target: ~/Documents/digital-pigeon.pen
 ---
 
@@ -75,8 +75,8 @@ needs a change there is re-cut.
 | 1 | Body in the code editor | Typing a JSON or XML body happens in a numbered, coloured editor; the body type picker sits on the tab row; send, save, Edit and replay carry the same text as before | 01 | done 2026-12-05 (PR #18 merged) | `body-code-editor` |
 | 2 | Request header: save bar, request bar, edit banner | One save bar (folder, name, unsaved marker, New / Save as new / Save), one request bar with the coloured URL and icon buttons; Edit of a call shows the "Editing a copy" banner and "Not sent yet"; a template opens with its source named | 01, 06, 10, 11 | done 2026-12-06 (PR #19 merged) | `request-header-bar` |
 | 3 | Query, headers, form and multipart editors | Name/value tables and the parts editor look like screen 07; a refused header is marked in its own row. Also moves `RequestForm`, `BodyEditor`, `RowsEditor` and `PartsEditor` out of `app.tsx` together (left there by `body-code-editor`, review F4: moving them apart makes two files import each other) | 07 | done 2026-12-08 (PR #21 merged) | `request-editors` |
-| 4 | Response panel | Response header, chips with ×, Body / Headers / Request as sent tabs, Split by auth switch and the "not in X" environment notice look like screens 01 and 09 | 01, 09, 11 | built 2026-12-08, in review | `response-panel` |
-| 5 | Call record | Screen 02's action row, chip row, other responses and stacked response column; one way back (breadcrumb) | 02 | later | — |
+| 4 | Response panel | Response header, chips with ×, Body / Headers / Request as sent tabs, Split by auth switch and the "not in X" environment notice look like screens 01 and 09 | 01, 09, 11 | done 2026-12-09 (PR #22 merged) | `response-panel` |
+| 5 | Call record | Screen 02's action row, chip row, other responses and stacked response column; one way back (breadcrumb) | 02 | done 2026-12-09 | `call-record` |
 | 6 | Environment pill, menu and dialog | The title-bar pill opens the environment menu; "Manage environments…" opens the dialog of screen 08; the detected-environment state shows | 01, 08, 09, 11 | later | — |
 | 7 | History and Saved sidebars | History: search, filters, status combo, By request / By day, group rows as screens 01 and 09. Saved: folder sections, in-place confirmation, New folder, empty state as screens 06 and 11 | 01, 06, 09, 11 | later | — |
 | 8 | Search results table | Screen 04: facets, chips, table with hover actions, masked auth labels | 04 | later | — |
@@ -84,8 +84,8 @@ needs a change there is re-cut.
 | 10 | System states sweep | Each remaining card of screens 03 and 11 (database down or not configured, server unreachable, in flight, not recorded, empty results, delete with undo) matches its app state; status bar and toasts match | 03, 11 | later | — |
 
 **Carried into later slices** (from `response-panel` code review, 2026-12-09):
-- Slices 5 and 7: the call record's Other responses line and auth chip, and History's group names, show credentials
-  through `authLabel` / `abbreviate`; use `authKey` (`src/renderer/response/call-text.ts`), as the strip does.
+- Slice 7: History's group names show credentials through `authLabel` / `abbreviate`; use `authKey`
+  (`src/renderer/response/call-text.ts`), as the strip and the call record do (slice 5 done 2026-12-09).
 - Slice 10: a network-error response (ERR) has no "Request as sent" tab and no Recorded chip, also when picked from
   the strip (`CompletionView`'s error branch).
 
@@ -111,7 +111,8 @@ needs a change there is re-cut.
 - Slice 3, decided 2026-12-07: a refused header is marked live while typing, from core's own checks; the multipart
   Text/File switch is built and discards the other kind's value or file. The Query notice ("Sent as the URL's query
   string, in this order: …") is deferred: it needs `withQuery` exported from `src/core`, outside M3's boundary.
-- Slice 5: drop "Back to the request" in favour of the breadcrumb, as screen 02 draws.
+- Slice 5, decided 2026-12-09 (agent, under the author's "don't ask" instruction): the breadcrumb replaces "Back to the
+  request", as screen 02 draws.
 - Slice 7: History's facet dropdowns (Method, Environment, Auth header) in the sidebar, as screen 01 draws, or keep
   the "Filters" button that opens search. And whether ⌘K focuses search.
 - Slice 8: the auth facet's sub-label ("staging · service token") has no stored source. Derive it (environment and

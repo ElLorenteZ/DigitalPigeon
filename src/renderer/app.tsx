@@ -1,27 +1,21 @@
 // Renderer: request form, response view, history list, database status.
 // Request and response bodies are untrusted input: rendered as text only, never as HTML (AGENTS.md).
+import { ChevronRight } from 'lucide-react';
 import { RequestForm } from './request/request-form';
+import { CallPanel, type Opened } from './call/call-panel';
+import { type CurlOutcome, CurlView } from './call/curl-view';
 import { errorText } from './text';
 import {
   type ReadableCall,
-  abbreviate,
   sentTo,
   authLabel,
   codeText,
   durationText,
   outcomeClass,
   shortId,
-  statusClass,
-  statusLabel,
 } from './response/call-text';
-import { CompletionView } from './response/completion-view';
 import { isMultipart } from './response/parts-list';
-import {
-  type Outside,
-  ResponseChip,
-  ResponsesStrip,
-} from './response/responses-strip';
-import { RequestAsSent } from './response/request-as-sent';
+import { type Outside, ResponsesStrip } from './response/responses-strip';
 import { type Picked, ResultView } from './response/result-view';
 import { SaveBar } from './request/save-bar';
 import {
@@ -56,7 +50,7 @@ import type { StoredFile } from '../core/call-schema';
 import { toCurl } from '../core/curl';
 import { pigeon } from './api';
 import { formFromCall } from '../core/form-from-call';
-import { type Auth, authOf } from '../core/headers';
+import { authOf } from '../core/headers';
 import { requestKeyOf } from '../core/request-key';
 import { byStatus } from '../core/status';
 import {
@@ -81,7 +75,6 @@ import {
   type SavedRequestListing,
   type EnvironmentView,
   type SaveEnvironmentInput,
-  type CallDetail,
   type CallView,
   type DbStatusView,
   type RequestGroup,
@@ -90,8 +83,6 @@ import {
 } from '../shared/ipc-contract';
 
 type Method = SendInput['method'];
-type Opened = Exclude<CallDetail, { state: 'unreadable' }>;
-type CurlOutcome = { command: string; copied: boolean } | { error: string };
 
 const EMPTY_FORM: Form = {
   method: 'GET',
@@ -192,6 +183,12 @@ export function App() {
   const [form, setForm] = useState<Form>(EMPTY_FORM);
   const [formCurl, setFormCurl] = useState<CurlOutcome | null>(null);
   const [opened, setOpened] = useState<Opened | null>(null);
+  // The call last asked for: the breadcrumb names it while it loads and after a failed open, not the previous call
+  // (call-record code review, 2).
+  const [openingId, setOpeningId] = useState<string | null>(null);
+  // True until the last open answers: the previous call's panel, and its Delete and Resend, are not shown under the
+  // next call's name meanwhile (call-record code review 2, finding 1).
+  const [openPending, setOpenPending] = useState(false);
   const [openError, setOpenError] = useState<string | null>(null);
   const [openedCurl, setOpenedCurl] = useState<CurlOutcome | null>(null);
   const [editError, setEditError] = useState<string | null>(null);
@@ -808,12 +805,18 @@ export function App() {
       setCallReturn(view === 'results' ? 'results' : 'workspace');
     }
     setView('call');
+    setOpeningId(sendId);
+    setOpenPending(true);
+    // The previous call stops being the opened one now, not when the answer comes: a delete meanwhile must not treat
+    // it as the call on screen (call-record code review 3).
+    setOpened(null);
     setOpenedCurl(null);
     setEditError(null);
     setOpenError(null);
     try {
       const got = await pigeon.getCall(sendId);
       if (thisOpen !== latestOpen.current) return;
+      setOpenPending(false);
       if (!got.ok) {
         setOpened(null);
         setOpenError(got.message);
@@ -825,6 +828,7 @@ export function App() {
       }
     } catch (error) {
       if (thisOpen !== latestOpen.current) return;
+      setOpenPending(false);
       setOpened(null);
       setOpenError(errorText(error));
     }
@@ -987,8 +991,13 @@ export function App() {
       ...current.filter((t) => t.sendId !== sendId),
       { sendId, label },
     ]);
-    if (opened?.send._id === sendId) {
+    // The call on screen, or the one loading into the call view (call-record code review 3): a load in progress is
+    // dropped, so a call being deleted does not open after its answer arrives.
+    if (opened?.send._id === sendId || openingId === sendId) {
+      latestOpen.current += 1;
+      setOpenPending(false);
       setOpened(null);
+      setOpeningId(null);
       // Only the call view leaves; the results stay (code review of history-search, 2).
       if (view === 'call') setView(callReturn);
     }
@@ -1629,23 +1638,39 @@ export function App() {
             className="call-view"
             hidden={view !== 'call'}
           >
-            <button
-              type="button"
-              className="back"
-              onClick={() => setView(callReturn)}
-            >
-              <span aria-hidden="true">←</span>{' '}
-              {callReturn === 'results'
-                ? 'Back to the results'
-                : 'Back to the request'}
-            </button>
+            {/* The one way back (screen 02): the first crumb returns to where the call was opened from. It is drawn
+                here, not in CallPanel, so it stays while a call loads and after a failed open. */}
+            <nav className="breadcrumb" aria-label="Breadcrumb">
+              <button
+                type="button"
+                className="crumb"
+                onClick={() => setView(callReturn)}
+              >
+                {callReturn === 'results' ? 'Search results' : 'History'}
+              </button>
+              <ChevronRight size={12} aria-hidden="true" />
+              <h2>
+                Call
+                {openingId ? (
+                  <>
+                    {' '}
+                    <code>#{shortId(openingId)}</code>
+                  </>
+                ) : null}
+              </h2>
+            </nav>
             <div>
               {openError ? (
                 <p data-testid="open-error" className="error">
                   Could not open the call: {openError}
                 </p>
               ) : null}
-              {opened ? (
+              {openPending ? (
+                <p data-testid="open-status" className="empty">
+                  Loading the call…
+                </p>
+              ) : null}
+              {opened && !openPending ? (
                 <CallPanel
                   call={opened}
                   canReplay={canSend && !inFlight}
@@ -2146,29 +2171,6 @@ function EnvironmentsEditor({
   );
 }
 
-function CurlView({
-  testId,
-  outcome,
-}: {
-  testId: string;
-  outcome: CurlOutcome | null;
-}) {
-  if (!outcome) return null;
-  if ('error' in outcome) {
-    return (
-      <p data-testid={`${testId}-error`} className="error">
-        Cannot export as curl: {outcome.error}
-      </p>
-    );
-  }
-  return (
-    <div>
-      <p>{outcome.copied ? 'Copied.' : 'Select the command to copy it:'}</p>
-      <pre data-testid={testId}>{outcome.command}</pre>
-    </div>
-  );
-}
-
 // Everything here is rendered as text: request and response content is untrusted (AGENTS.md).
 
 // A stored body, whole, for Edit. Page by page through readBody; a short or failed read is an error.
@@ -2189,204 +2191,6 @@ async function readWholeBody(body: StoredFile): Promise<Uint8Array> {
     offset += got.bytes.length;
   }
   return whole;
-}
-
-function CallPanel({
-  call,
-  canReplay,
-  curl,
-  editError,
-  editLoading,
-  savedRequests,
-  savedListLoaded,
-  otherResponses,
-  otherAuth,
-  onOpenResponse,
-  onDelete,
-  onReplay,
-  onEdit,
-  onCopyCurl,
-}: {
-  call: Opened;
-  canReplay: boolean;
-  curl: CurlOutcome | null;
-  editError: string | null;
-  editLoading: boolean;
-  savedRequests: SavedRequestListing[];
-  savedListLoaded: boolean;
-  otherResponses: ReadableCall[];
-  /** Set when the other responses are split by auth: the auth they share, `null` for none. */
-  otherAuth?: Auth | null;
-  onOpenResponse: (sendId: string) => void;
-  onDelete: () => void;
-  onReplay: () => void;
-  onEdit: () => void;
-  onCopyCurl: () => void;
-}) {
-  const { method, url, headers } = call.send.request;
-  const response =
-    call.completion && 'response' in call.completion
-      ? call.completion.response
-      : null;
-  const auth = authOf(headers);
-  return (
-    <section
-      data-testid="call-panel"
-      data-state={call.state}
-      className="call-record"
-    >
-      <div className="call-top">
-        <div className="call-title">
-          <nav className="breadcrumb" aria-label="Breadcrumb">
-            <span>History</span>
-            <span aria-hidden="true">›</span>
-            <h2>Call</h2>
-            <code>#{shortId(call.send._id)}</code>
-          </nav>
-          <p data-testid="call-request-line" className="call-request-line">
-            <span className={`method-text method-${method.toLowerCase()}`}>
-              {method}
-            </span>{' '}
-            <span className="call-url">{url}</span>
-            <span className="call-sent">
-              {' '}
-              · sent {call.send.sentAt.toLocaleString()}
-            </span>
-          </p>
-        </div>
-        <div className="call-actions">
-          <button
-            type="button"
-            className="secondary danger"
-            onClick={onDelete}
-            disabled={call.state === 'in-flight'}
-          >
-            Delete
-          </button>
-          <button type="button" className="secondary" onClick={onCopyCurl}>
-            Copy call as curl
-          </button>
-          <button type="button" className="secondary" onClick={onEdit}>
-            Edit
-          </button>
-          <button
-            type="button"
-            className="primary"
-            onClick={onReplay}
-            disabled={!canReplay}
-          >
-            Replay
-          </button>
-        </div>
-      </div>
-      <div className="chips">
-        {response ? (
-          <span className={`status-pill ${statusClass(response.status)}`}>
-            {statusLabel(response.status)}
-          </span>
-        ) : null}
-        <span className="chip" data-testid="call-state">
-          {stateText(call.state)}
-        </span>
-        {call.completion ? (
-          <span className="chip mono">
-            {Math.round(call.completion.durationMs)} ms
-          </span>
-        ) : null}
-        {call.send.environment ? (
-          <span className="chip" data-testid="call-environment">
-            Environment: {call.send.environment.name} —{' '}
-            {call.send.environment.baseUrl}
-          </span>
-        ) : null}
-        {call.send.savedRequestId ? (
-          <span className="chip" data-testid="call-saved-request">
-            {(() => {
-              const source = savedRequests.find(
-                (s) => s.id === call.send.savedRequestId,
-              );
-              if (source) return `From saved request: ${source.name}`;
-              return savedListLoaded
-                ? 'From a deleted saved request'
-                : 'From a saved request';
-            })()}
-          </span>
-        ) : null}
-        {auth ? (
-          <span className="chip mono">
-            {auth.header}: {abbreviate(auth.value)}
-          </span>
-        ) : null}
-      </div>
-      {otherResponses.length > 0 ? (
-        <div data-testid="other-responses" className="other-responses">
-          <span className="label">
-            Other responses to {method} {requestKeyOf(method, url).path}
-            {otherAuth === undefined ? null : ` · ${authLabel(otherAuth)}`}
-          </span>
-          {otherResponses.map((other) => (
-            <ResponseChip
-              key={other.send._id}
-              call={other}
-              onClick={() => onOpenResponse(other.send._id)}
-            />
-          ))}
-        </div>
-      ) : null}
-      {editLoading ? (
-        <p data-testid="call-edit-status">Loading the call into the form…</p>
-      ) : null}
-      {editError ? (
-        <p data-testid="call-edit-error" className="error">
-          Cannot edit this call: {editError}
-        </p>
-      ) : null}
-      <CurlView testId="call-curl" outcome={curl} />
-      <p className="immutable-note">
-        Replaying or editing never changes this record — each send creates a new
-        entry in History.
-      </p>
-      <div className="call-columns">
-        <div className="call-column">
-          <div className="column-head">
-            <h3>Request as sent</h3>
-            <span className="mono faint">
-              sent {call.send.sentAt.toLocaleTimeString()}
-            </span>
-          </div>
-          <RequestAsSent
-            request={call.send.request}
-            testIdPrefix="call-request"
-          />
-        </div>
-        <div className="call-column">
-          {call.completion ? (
-            <>
-              <div className="column-head">
-                <h3>Response</h3>
-                <span className="mono faint" data-testid="call-completed-at">
-                  completed {call.completion.completedAt.toLocaleString()}
-                </span>
-              </div>
-              <CompletionView
-                key={call.completion._id}
-                completion={call.completion}
-                heading={false}
-              />
-            </>
-          ) : (
-            <p className="empty">No response was recorded</p>
-          )}
-        </div>
-      </div>
-    </section>
-  );
-}
-
-function stateText(state: Opened['state']): string {
-  if (state === 'in-flight') return 'In flight';
-  if (state === 'interrupted') return 'Interrupted: no response was recorded';
-  return 'Completed';
 }
 
 // The responses to one request, tagged with it: a list for another request, or for an earlier failure, is never

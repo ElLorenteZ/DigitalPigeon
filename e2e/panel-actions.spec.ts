@@ -11,6 +11,7 @@ import {
   showRequestTab,
   showSidebarTab,
   type TestApp,
+  breadcrumb,
 } from './support';
 
 let server: Server;
@@ -71,7 +72,7 @@ const openFirstRow = async () => {
     .first()
     .click();
   await expect(
-    window.getByTestId('call-panel').getByRole('heading', { name: 'Call' }),
+    breadcrumb(window).getByRole('heading', { name: /^Call/ }),
   ).toBeInViewport();
 };
 
@@ -79,7 +80,7 @@ test('Replay brings Cancel into view while in flight, and then the result', asyn
   await openFirstRow();
 
   hold = true;
-  await button('Replay').click();
+  await button('Resend exactly').click();
   await expect(button('Cancel')).toBeInViewport();
 
   hold = false;
@@ -96,7 +97,7 @@ test('the result of a replay comes into view even below a tall form', async () =
   await openFirstRow();
 
   await showCall(testApp.window);
-  await button('Replay').click();
+  await button('Resend exactly').click();
 
   await expect(testApp.window.getByTestId('result')).toBeInViewport();
 
@@ -110,7 +111,7 @@ test('Edit brings the loaded form into view', async () => {
   await url.fill('');
   await openFirstRow();
 
-  await button('Edit').click();
+  await button('Edit & resend').click();
 
   await expect(url).toHaveValue(`${serverUrl}/long`);
   await expect(url).toBeInViewport();

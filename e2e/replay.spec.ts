@@ -15,6 +15,7 @@ import {
   showRequestTab,
   showSidebarTab,
   type TestApp,
+  breadcrumb,
 } from './support';
 
 let capture: CaptureServer;
@@ -68,7 +69,7 @@ test('replaying a past call adds a row and leaves the original as recorded', asy
     .innerText();
 
   capture.respondWith({ status: 202, body: Buffer.from('second response') });
-  await button('Replay').click();
+  await button('Resend exactly').click();
 
   await expect(history).toHaveCount(2);
   await expect(rowName(history.first())).toHaveAccessibleName(
@@ -112,6 +113,6 @@ test('opening a call brings its panel into view, even from a long history', asyn
   await history.first().getByRole('button').first().click();
 
   await expect(
-    window.getByTestId('call-panel').getByRole('heading', { name: 'Call' }),
+    breadcrumb(window).getByRole('heading', { name: /^Call/ }),
   ).toBeInViewport();
 });

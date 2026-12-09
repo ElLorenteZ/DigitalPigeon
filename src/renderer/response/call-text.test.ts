@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { authKey, msText, sentTo, statusClass } from './call-text';
+import { authKey, msText, sentTo, shortId, statusClass } from './call-text';
 
 describe('authKey', () => {
   it('names no auth', () => {
@@ -73,5 +73,12 @@ describe('statusClass', () => {
     expect(statusClass(304)).toBe('info');
     expect(statusClass(404)).toBe('warn');
     expect(statusClass(503)).toBe('err');
+  });
+});
+
+describe('shortId', () => {
+  it('writes a long id as its first 8 and last 4 characters, as the breadcrumb of screen 02 does', () => {
+    expect(shortId('672e04b1d2f3a4b5c6d7c3a9')).toBe('672e04b1…c3a9');
+    expect(shortId('abc')).toBe('abc');
   });
 });

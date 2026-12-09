@@ -104,7 +104,9 @@ test('a picked file is sent, deleted from disk, and replayed with the same bytes
   expect(existsSync(path)).toBe(false);
 
   await history.first().getByRole('button').first().click();
-  await window.getByRole('button', { name: 'Replay', exact: true }).click();
+  await window
+    .getByRole('button', { name: 'Resend exactly', exact: true })
+    .click();
   await expect(history).toHaveCount(rowsBefore + 2);
   await expect(rowName(history.first())).toHaveAccessibleName(
     containing(`POST ${capture.url}/upload — 200`),
@@ -165,7 +167,9 @@ for (const [label, size, unit] of [
     ]);
     await expect(panel.getByTestId('call-request-parts')).toBeInViewport();
 
-    await panel.getByRole('button', { name: 'Edit', exact: true }).click();
+    await panel
+      .getByRole('button', { name: 'Edit & resend', exact: true })
+      .click();
     await expect(window.getByLabel('Part value 1')).toHaveValue('zażółć');
     await expect(window.getByTestId('part-file-2')).toContainText(
       `notes-${label}.txt`,

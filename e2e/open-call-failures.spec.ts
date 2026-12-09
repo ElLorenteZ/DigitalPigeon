@@ -9,6 +9,7 @@ import {
   startCaptureServer,
 } from '../test-support/capture-server';
 import {
+  breadcrumb,
   expectBodyText,
   gate,
   launchWithTestDatabase,
@@ -63,7 +64,7 @@ let held = gate();
 
 const stubGetCall = (replies: Reply[]) => {
   held = gate();
-  return stubOperation(testApp.window, channels.getCall, async () => {
+  return stubOperation(testApp.window, channels.getCall, async (input) => {
     const reply = replies.shift() as Reply;
     if ('rejected' in reply) throw new Error(reply.rejected);
     if ('failed' in reply) return { ok: false, message: reply.failed };
@@ -74,7 +75,8 @@ const stubGetCall = (replies: Reply[]) => {
         state: 'completed',
         completion: null,
         send: {
-          _id: reply.call,
+          // The id asked for, so the app's checks that compare the shown call with a History row's id hold.
+          _id: typeof input === 'string' ? input : reply.call,
           schemaVersion: 1,
           sentAt: new Date(),
           request: {
@@ -108,10 +110,25 @@ test.describe('a failed open does not leave the previous call acting as the open
 
       await row(0).click();
       await expect(requestLine()).toContainText('http://a.test/');
+      const shownId =
+        (await breadcrumb(testApp.window).locator('code').textContent()) ?? '';
 
       await row(1).click();
       await expect(testApp.window.getByTestId('open-error')).toBeVisible();
       await expect(testApp.window.getByTestId('call-panel')).toHaveCount(0);
+      // call-record: with no call to show, the breadcrumb still leads back to the request (plan revision 1).
+      const back = breadcrumb(testApp.window).getByRole('button', {
+        name: 'History',
+        exact: true,
+      });
+      await expect(back).toBeVisible();
+      // The crumb names the call that failed to open, not the one shown before it (code review 2).
+      await expect(breadcrumb(testApp.window).locator('code')).toHaveText(/^#/);
+      await expect(breadcrumb(testApp.window).locator('code')).not.toHaveText(
+        shownId,
+      );
+      await back.click();
+      await expect(testApp.window.getByLabel('URL')).toBeVisible();
     });
   }
 });
@@ -135,6 +152,78 @@ test('when two opens overlap, the last click wins whichever answer arrives last'
 
 // T2.10: a page requested for one body must not appear under the next call. The answers are arranged at the
 // network layer, because their order cannot be arranged from outside.
+// call-record code review 2: while the next call loads, the breadcrumb names it, not the call still on screen.
+test("while a call loads, the breadcrumb names it and the previous call's panel is not shown", async () => {
+  await stubGetCall([
+    { call: 'http://shown.test/' },
+    { call: 'http://loading.test/', hold: true },
+  ]);
+  const id = breadcrumb(testApp.window).locator('code');
+  await row(0).click();
+  await expect(requestLine()).toContainText('http://shown.test/');
+  const shownId = (await id.textContent()) ?? '';
+
+  await row(1).click();
+  await expect(id).not.toHaveText(shownId);
+  // The previous call's panel, with its Delete and Resend, is not shown under the next call's name (code review 2).
+  await expect(testApp.window.getByTestId('open-status')).toBeVisible();
+  await expect(testApp.window.getByTestId('call-panel')).toHaveCount(0);
+
+  held.release();
+  await settle(testApp.window);
+  await expect(requestLine()).toContainText('http://loading.test/');
+  await expect(id).not.toHaveText(shownId);
+});
+
+// call-record code review 3: a delete while a call loads acts on the right call. Each delete is undone, so the
+// History rows the next scenarios click stay where they were.
+const deleteRow = (index: number) =>
+  testApp.window
+    .getByTestId('history')
+    .getByRole('listitem')
+    .nth(index)
+    .getByRole('button', { name: /^Delete / })
+    .click();
+const undo = () =>
+  testApp.window.getByRole('button', { name: 'Undo', exact: true }).click();
+
+test('a call deleted while it loads does not open when its answer arrives', async () => {
+  await stubGetCall([
+    { call: 'http://shown.test/' },
+    { call: 'http://deleted.test/', hold: true },
+  ]);
+  await row(0).click();
+  await expect(requestLine()).toContainText('http://shown.test/');
+  await row(1).click();
+  await expect(testApp.window.getByTestId('open-status')).toBeVisible();
+
+  await deleteRow(1);
+  held.release();
+  await settle(testApp.window);
+  await expect(testApp.window.getByTestId('call-panel')).toHaveCount(0);
+  await expect(testApp.window.getByLabel('URL')).toBeVisible();
+  await undo();
+});
+
+test('deleting the call shown before, while the next one loads, keeps the call view on the next one', async () => {
+  await stubGetCall([
+    { call: 'http://before.test/' },
+    { call: 'http://next.test/', hold: true },
+  ]);
+  await row(0).click();
+  await expect(requestLine()).toContainText('http://before.test/');
+  await row(1).click();
+  await expect(testApp.window.getByTestId('open-status')).toBeVisible();
+
+  await deleteRow(0);
+  await expect(testApp.window.getByTestId('open-status')).toBeVisible();
+  held.release();
+  await settle(testApp.window);
+  await expect(requestLine()).toContainText('http://next.test/');
+  await undo();
+  await showRequest(testApp.window);
+});
+
 test('a page read for a body no longer shown is ignored', async () => {
   const stored = (fileId: string) => ({ fileId, length: 3 * 1024 * 1024 });
   await stubGetCall([

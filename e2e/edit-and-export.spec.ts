@@ -64,13 +64,13 @@ test('edit a past call, export it as curl, and see a refused header explained', 
   await button('Remove header 1').click();
   await history.first().getByRole('button').first().click();
 
-  await button('Copy call as curl').click();
+  await button('Copy as curl').click();
   const command = window.getByTestId('call-curl');
   await expect(command).toContainText('--globoff');
   await expect(command).toContainText(url);
   await expect(command).toContainText("-H 'X-Zeta: original'");
 
-  await button('Edit').click();
+  await button('Edit & resend').click();
   await expect(window.getByLabel('URL')).toHaveValue(url);
   await expect(window.getByLabel('Header name 1')).toHaveValue('X-Zeta');
   await expect(window.getByLabel('Header value 1')).toHaveValue('original');

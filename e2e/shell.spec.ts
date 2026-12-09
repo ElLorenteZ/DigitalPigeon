@@ -10,9 +10,13 @@ import { channels } from '../src/shared/ipc-contract';
 import {
   type TestApp,
   bodyTypeButton,
+  breadcrumb,
   chooseBodyType,
+  expectBodyText,
+  showBodyView,
   launchWithTestDatabase,
   openEnvironments,
+  showRequest,
   showRequestTab,
   stubOperation,
   expectFormBody,
@@ -92,7 +96,7 @@ test('the sidebar opens on History, and Saved switches the list shown', async ()
   await expect(panel('History')).toBeVisible();
 });
 
-test('a call opened from History takes the place of the request, and Back to the request brings back what was typed', async () => {
+test('a call opened from History takes the place of the request, and its History crumb brings back what was typed', async () => {
   const { window } = testApp;
   await window.getByLabel('URL').fill(`${capture.url}/shell`);
   await button('Send').click();
@@ -106,14 +110,46 @@ test('a call opened from History takes the place of the request, and Back to the
     .click();
   await expect(window.getByTestId('call-panel')).toBeVisible();
   await expect(window.getByLabel('URL')).toBeHidden();
-  // The way back is on screen, not scrolled above it by the scroll that brings the call into view.
-  await expect(button('Back to the request')).toBeInViewport();
+  // call-record (screen 02): the breadcrumb is the one way back, on screen, not scrolled above it by the scroll that
+  // brings the call into view.
+  const crumbs = breadcrumb(window);
+  await expect(crumbs).toContainText(/Call #\S+…\S{4}/);
+  await expect(button('Back to the request')).toHaveCount(0);
+  const back = crumbs.getByRole('button', { name: 'History', exact: true });
+  await expect(back).toBeInViewport();
 
-  await button('Back to the request').click();
+  await back.click();
   await expect(window.getByTestId('call-panel')).toBeHidden();
   await expect(window.getByLabel('URL')).toHaveValue(
     `${capture.url}/typed-after`,
   );
+});
+
+// call-record, phase 2 (carried from response-panel code review): the auth chip shows the scheme and the last
+// characters of the credential, never its head.
+test('the call record names its auth by scheme and the last characters of the credential only', async () => {
+  const { window } = testApp;
+  const token = 'eyJhbGciHEAD.middle.part.a91f';
+  await window.getByLabel('URL').fill(`${capture.url}/auth-chip`);
+  await showRequestTab(window, 'Headers');
+  await button('Add header').click();
+  const row = (await window.getByLabel(/^Header name \d+$/).count()) || 1;
+  await window.getByLabel(`Header name ${row}`).fill('Authorization');
+  await window.getByLabel(`Header value ${row}`).fill(`Bearer ${token}`);
+  await button('Send').click();
+  await expect(window.getByTestId('result')).toContainText('200');
+  await button(`Remove header ${row}`).click();
+
+  await window
+    .getByTestId('history')
+    .getByRole('button', { name: /\/auth-chip/ })
+    .first()
+    .click();
+  const chip = window.getByTestId('call-panel').getByTestId('call-auth');
+  await expect(chip).toHaveText('Authorization: Bearer …a91f');
+  await expect(chip).not.toContainText('eyJh');
+  await showRequest(window);
+  await showRequestTab(window, 'Body');
 });
 
 test('the request opens on Body, Headers shows the header rows, and each tab counts its rows', async () => {
@@ -209,34 +245,46 @@ test('arrow keys on the body type do not throw away what was typed', async () =>
   await expectFormBody(window, '{"kept":true}');
 });
 
-test('each call opened shows its response body first, whichever tab the last one was left on', async () => {
+// call-record, phase 4 (screen 02): the call record stacks the response's headers above its body, with no tabs, so a
+// tab left open on one call cannot hide the body of the next (the risk the earlier tab scenario covered).
+test('each call opened shows its response headers and body together, with Pretty / Raw beside the body', async () => {
   const { window } = testApp;
+  const panel = window.getByTestId('call-panel');
   await chooseBodyType(window, 'none');
-  await window.getByLabel('URL').fill(`${capture.url}/tab-a`);
-  await button('Send').click();
-  await expect(window.getByTestId('result')).toContainText('200');
-  await window.getByLabel('URL').fill(`${capture.url}/tab-b`);
-  await button('Send').click();
-  await expect(window.getByTestId('result')).toContainText('200');
+  for (const path of ['/stack-a', '/stack-b']) {
+    capture.respondWith({
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+      body: Buffer.from(`{"path":"${path}"}`),
+    });
+    await window.getByLabel('URL').fill(`${capture.url}${path}`);
+    await button('Send').click();
+    await expect(window.getByTestId('result')).toContainText('200');
+  }
 
-  const rows = window.getByTestId('history');
-  await rows
-    .getByRole('button', { name: /\/tab-a/ })
-    .first()
-    .click();
-  const responseTabs = window
-    .getByTestId('call-panel')
-    .getByRole('tablist', { name: 'Response' });
-  await responseTabs.getByRole('tab', { name: /^Headers/ }).click();
-  await rows
-    .getByRole('button', { name: /\/tab-b/ })
-    .first()
-    .click();
-  await expect(
-    window.getByTestId('call-panel').getByTestId('call-request-line'),
-  ).toContainText('/tab-b');
-  await expect(
-    // The Body tab names the body's kind after it (response-panel): "Body JSON", "Body Text".
-    responseTabs.getByRole('tab', { name: /^Body / }),
-  ).toHaveAttribute('aria-selected', 'true');
+  for (const path of ['/stack-a', '/stack-b']) {
+    await window
+      .getByTestId('history')
+      .getByRole('button', { name: new RegExp(path) })
+      .first()
+      .click();
+    await expect(panel.getByTestId('call-request-line')).toContainText(path);
+    await expect(panel.getByRole('tablist', { name: 'Response' })).toHaveCount(
+      0,
+    );
+    await expect(panel.getByTestId('response-headers')).toBeVisible();
+    await expect(panel.getByTestId('response-headers')).toContainText(
+      'content-type',
+    );
+    await expectBodyText(
+      panel.getByTestId('response-body'),
+      `{\n  "path": "${path}"\n}`,
+    );
+  }
+  await showBodyView(panel, 'response-body', 'Raw');
+  await expect(panel.getByTestId('response-body-view')).toHaveAttribute(
+    'data-view',
+    'raw',
+  );
+  await showRequest(window);
 });

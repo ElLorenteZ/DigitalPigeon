@@ -1,11 +1,11 @@
 ---
 change_id: response-panel
 title: Restyle the workspace response panel as screens 01 and 09, and move it out of app.tsx
-status: new
+status: closed
 ticket: null
 created: 2026-12-08
-updated: 2026-12-08
-closed: null
+updated: 2026-12-09
+closed: 2026-12-09
 produced-by: lz-change
 ---
 
@@ -50,3 +50,6 @@ Screens: 01, 09, 11.
   Pencil MCP only.
 - Calibration from the roadmap: about one day and one code-review pass per slice; keep accessible names stable where
   the design allows.
+- Outcome (2026-12-09): built in 6 verified phases (4 recorded decisions); lz-review verdict merge-with-fixes, its F1
+  fixed; three `/code-review` passes, their fixes applied and the rest dispositioned in `review.md` (two items carried
+  to slices 5, 7 and 10 in `roadmap.md`). PR #22 open against `main`.

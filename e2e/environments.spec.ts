@@ -192,9 +192,12 @@ test('a refused base URL says why, and deleting the chosen environment leaves Al
   const history = window.getByTestId('history').getByRole('listitem');
 
   await addEnvironment('bad', 'https://a.test/v1?x=1');
-  await expect(window.getByTestId('environments-error')).toContainText(
-    'cannot have a query',
-  );
+  // The reason shows in the dialog, not behind its backdrop (environment-pill, code review 1).
+  await expect(
+    window
+      .getByRole('dialog', { name: 'Environments' })
+      .getByTestId('environments-error'),
+  ).toContainText('cannot have a query');
 
   await addEnvironment('gone', `${b.url}/gone`);
   await chooseEnvironment(testApp.window, `gone — ${b.url}/gone`);
@@ -455,6 +458,21 @@ test('the environment menu is driven by keyboard, and the pill shows the chosen 
   await window.keyboard.press('Escape');
   await expect(list).toHaveCount(0);
   await expect(pill).toContainText(kbd);
+
+  // Tab from the list reaches "Manage environments…"; the dialog it opens hands focus back to the pill
+  // (environment-pill, code review 1).
+  await window.keyboard.press('Enter');
+  await expect(list).toBeFocused();
+  await window.keyboard.press('Tab');
+  await expect(
+    window.getByRole('button', { name: 'Manage environments…', exact: true }),
+  ).toBeFocused();
+  await window.keyboard.press('Enter');
+  const dialog = window.getByRole('dialog', { name: 'Environments' });
+  await expect(dialog).toBeVisible();
+  await window.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(pill).toBeFocused();
   await chooseEnvironment(window, 'All environments');
 });
 
@@ -475,6 +493,13 @@ test('the environments dialog offers Save only for an edited row, names the unsa
   await expect(button(`Save environment ${n}`)).toBeVisible();
   await expect(unsaved).toHaveText(`Unsaved: ${dlg}'s base address`);
 
+  await window.keyboard.press('Escape');
+  await expect(
+    window.getByRole('dialog', { name: 'Environments' }),
+  ).toHaveCount(0);
+  // After a click on the backdrop, Escape still closes it (code review 1).
+  await openEnvironments(window);
+  await window.locator('.dialog-backdrop').click({ position: { x: 5, y: 5 } });
   await window.keyboard.press('Escape');
   await expect(
     window.getByRole('dialog', { name: 'Environments' }),

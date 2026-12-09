@@ -2800,3 +2800,7 @@ button.link {
 .environments-dialog .dialog-footer {
   justify-content: space-between;
 }
+
+.environments-dialog .dialog-error {
+  margin: 0 0 12px;
+}

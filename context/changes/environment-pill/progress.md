@@ -137,3 +137,42 @@ name (D1), not the design's fixed choice; the dialog's "selected" tag yields to 
 PASS.
 
 **Drift:** none.
+
+## Code review fixes — pass 1 (2026-12-09)
+
+`/code-review main...environment-pill`: 7 findings.
+
+1. (important) A refused save / add / delete shows its reason behind the dialog's backdrop — **fixed**: the dialog
+   takes `error` and shows it (`data-testid="environments-error"`, `role="alert"`); the page-level alert shows only
+   while the dialog is closed.
+2. (important) No keyboard route to "Manage environments…" — **fixed**: Tab from the list focuses it; Shift+Tab
+   returns; Escape closes.
+3. Enter past the end of a list that shrank chooses All — **fixed**: an index past the end chooses nothing.
+4. Escape or Close drops unsaved edits — **accept**: the footer names them; screen 08 draws no confirmation.
+5. No focus trap; focus not returned — **fixed**: Tab cycles inside the dialog; closing focuses the pill
+   (`pillRef`).
+6. Escape fails after a backdrop click — **fixed**: Escape is heard on `document` while the dialog is open.
+7. Picking the current choice stores it again and clears the detected notice — **fixed**: no `onChoose` for the
+   current choice (the select's `onChange` behaviour).
+
+```
+$ npx playwright test e2e/environments.spec.ts --repeat-each=3
+  27 passed (18.7s)
+red 1 — error not drawn in the dialog:
+    Expected substring: "cannot have a query"
+    > 200 |   ).toContainText('cannot have a query');
+red 2 — Tab closes the list:
+    Error: expect(locator).toBeFocused() failed
+    > 469 |   ).toBeFocused();
+red 3 — Escape heard only on the dialog:
+    Expected: 0
+    Received: 1
+    > 499 |   ).toHaveCount(0);
+$ npm run test:unit
+      Tests  566 passed (566)
+$ npm run test:e2e
+  178 passed (2.2m)
+```
+
+Items 3 and 7 have no scenario: 3 needs the list to shrink while open (a refresh landing mid-choice), 7 is a
+one-line guard checked by reading.

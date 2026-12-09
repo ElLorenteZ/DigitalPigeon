@@ -25,7 +25,10 @@ export function EnvironmentsDialog({
   onSave,
   onDelete,
   onClose,
+  error,
 }: {
+  /** Why the last save, add or delete was refused: shown in the dialog, above its backdrop (code review 1, 1). */
+  error: string | null;
   environments: EnvironmentView[];
   /** The selected environment, marked "selected" in its row. */
   environmentId: string | null;
@@ -58,6 +61,15 @@ export function EnvironmentsDialog({
     dialog.current?.focus();
   }, []);
 
+  // Escape closes the dialog wherever focus is, also after a click on the backdrop (code review 1, 6).
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
   return (
     <div className="dialog-backdrop">
       <div
@@ -69,9 +81,19 @@ export function EnvironmentsDialog({
         className="dialog environments-dialog"
         data-testid="environments"
         onKeyDown={(event) => {
-          if (event.key === 'Escape') {
-            event.stopPropagation();
-            onClose();
+          // Tab stays inside the modal dialog (code review 1, 5).
+          if (event.key !== 'Tab') return;
+          const focusable =
+            dialog.current?.querySelectorAll<HTMLElement>('button, input');
+          if (!focusable || focusable.length === 0) return;
+          const first = focusable[0];
+          const last = focusable[focusable.length - 1];
+          if (event.shiftKey && document.activeElement === first) {
+            event.preventDefault();
+            last?.focus();
+          } else if (!event.shiftKey && document.activeElement === last) {
+            event.preventDefault();
+            first?.focus();
           }
         }}
       >
@@ -94,6 +116,15 @@ export function EnvironmentsDialog({
             address it starts with.
           </p>
         </div>
+        {error ? (
+          <p
+            data-testid="environments-error"
+            role="alert"
+            className="error dialog-error"
+          >
+            {error}
+          </p>
+        ) : null}
         <div className="environments-table">
           <div className="environments-head" aria-hidden="true">
             <span />

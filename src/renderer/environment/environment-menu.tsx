@@ -1,5 +1,5 @@
 import { Check, ChevronsUpDown, Layers, Settings2 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { type RefObject, useEffect, useRef, useState } from 'react';
 import type { EnvironmentView } from '../../shared/ipc-contract';
 import { environmentColour } from './environment-colour';
 
@@ -14,7 +14,10 @@ export function EnvironmentMenu({
   environmentId,
   onChoose,
   onManage,
+  pillRef,
 }: {
+  /** The pill, so the environments dialog can hand focus back to it when it closes. */
+  pillRef: RefObject<HTMLButtonElement | null>;
   environments: EnvironmentView[];
   environmentId: string | null;
   /** Called only when the user picks a choice, as the select's onChange was. */
@@ -25,7 +28,8 @@ export function EnvironmentMenu({
   const [active, setActive] = useState(0);
   const root = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
-  const pill = useRef<HTMLButtonElement>(null);
+  const pill = pillRef;
+  const manage = useRef<HTMLButtonElement>(null);
   const selected = environments.find((e) => e.id === environmentId);
   const choices: (EnvironmentView | undefined)[] = [undefined, ...environments];
   const selectedIndex = selected ? environments.indexOf(selected) + 1 : 0;
@@ -48,9 +52,14 @@ export function EnvironmentMenu({
     pill.current?.focus();
   };
   const choose = (index: number) => {
+    // An index past the end (the list shrank while open) chooses nothing (code review 1, 3).
+    if (index < 0 || index >= choices.length) return;
     const choice = choices[index];
     close();
-    onChoose(choice ? choice.id : null);
+    const id = choice ? choice.id : null;
+    // The select fired only on a change: picking the current choice again stores nothing and keeps the detected
+    // notice (code review 1, 7).
+    if (id !== (selected ? selected.id : null)) onChoose(id);
   };
 
   return (
@@ -113,6 +122,10 @@ export function EnvironmentMenu({
               } else if (event.key === 'Escape') {
                 event.preventDefault();
                 close();
+              } else if (event.key === 'Tab' && !event.shiftKey) {
+                // "Manage environments…" is the next stop, so the keyboard reaches the editor (code review 1, 2).
+                event.preventDefault();
+                manage.current?.focus();
               } else if (event.key === 'Tab') {
                 setOpen(false);
               }
@@ -158,8 +171,20 @@ export function EnvironmentMenu({
             })}
           </div>
           <button
+            ref={manage}
             type="button"
             className="environment-manage"
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                event.preventDefault();
+                close();
+              } else if (event.key === 'Tab' && event.shiftKey) {
+                event.preventDefault();
+                list.current?.focus();
+              } else if (event.key === 'Tab') {
+                setOpen(false);
+              }
+            }}
             onClick={() => {
               setOpen(false);
               onManage();

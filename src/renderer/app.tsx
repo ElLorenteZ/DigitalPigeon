@@ -1249,6 +1249,13 @@ export function App() {
     chooseEnvironment(detected);
   };
 
+  // The title bar's pill: the environments dialog hands focus back to it when it closes (code review 1, 5).
+  const environmentPill = useRef<HTMLButtonElement>(null);
+  const closeEnvironments = useCallback(() => {
+    setEnvironmentsOpen(false);
+    environmentPill.current?.focus();
+  }, []);
+
   const chooseEnvironment = (id: string | null) => {
     setEnvironmentId(id);
     // Only what the select shows at the next start; a send names its environment itself (B1). Saved one after
@@ -1281,9 +1288,10 @@ export function App() {
             chooseEnvironment(id);
           }}
           onManage={() => setEnvironmentsOpen(true)}
+          pillRef={environmentPill}
         />
       </header>
-      {environmentsError ? (
+      {environmentsError && !environmentsOpen ? (
         // Outside the editor, so a failed choice in the title bar shows with the editor closed (code review of
         // workspace-shell, 1).
         <p
@@ -1304,7 +1312,8 @@ export function App() {
           onDelete={(id) =>
             afterEnvironmentChange(pigeon.deleteEnvironment(id))
           }
-          onClose={() => setEnvironmentsOpen(false)}
+          error={environmentsError}
+          onClose={closeEnvironments}
         />
       ) : null}
       <div className="body">

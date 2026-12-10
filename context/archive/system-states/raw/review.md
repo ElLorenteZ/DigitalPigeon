@@ -1,9 +1,9 @@
 ---
 change_id: system-states
 produced-by: lz-review
-verdict: merge-with-fixes
+verdict: merge
 created: 2026-12-09
-updated: 2026-12-09
+updated: 2026-12-10
 reviewed: main..HEAD (branch system-states)
 delegated-to: /code-review, one pass; its fixes unreviewed, without red runs or a full e2e run (usage limit)
 ---
@@ -26,5 +26,4 @@ Covers plan drift, conventions, lessons, verification completeness. Does NOT cov
 
 - **Severity:** major
 - **Category:** verification
-- **Disposition:** fix later
-- **Ticket:** run `npm run test:e2e` and red runs for the in-flight condition and the ERR disclosure on `main`
+- **Disposition:** fix later — done 2026-12-10: full gates and two red runs on `main` (`progress.md`, last entry)

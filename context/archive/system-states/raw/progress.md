@@ -95,3 +95,21 @@ $ npx playwright test e2e/responses.spec.ts e2e/request-header.spec.ts e2e/templ
 ```
 
 No red runs and no full suite were run on these fixes (usage limit reached); no review pass on them.
+
+## Owed verification, run on `main` at `92ba89f` (2026-12-10)
+
+```
+$ npm run typecheck && npm run lint      0 errors, 0 warnings
+$ npm run test:unit                      Tests  566 passed (566)
+$ npm run test:integration               Tests  449 passed (449)
+$ npm run test:e2e                       185 passed (2.4m)
+red — History claim never shown (count=1):
+    Expected substring: "Already in History as “in flight”"
+    Received string:    "Waiting for response… 4.8 s"
+    > 477 |   await expect(window.getByTestId('in-flight')).toContainText(
+red — ERR disclosure never opens (count=1):
+    Error: expect(locator).toBeVisible() failed
+    > 339 |   await expect(result.getByTestId('sent-request-headers')).toBeVisible();
+```
+
+The review's F1 is closed by this entry.

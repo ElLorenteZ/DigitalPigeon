@@ -1,11 +1,11 @@
 ---
 change_id: system-states
 title: System states sweep — screens 03 and 11 as state notices; network errors show their record
-status: new
+status: closed
 ticket: null
 created: 2026-12-09
 updated: 2026-12-09
-closed: null
+closed: 2026-12-10
 produced-by: lz-change
 ---
 
@@ -34,3 +34,4 @@ what any state means in `src/core/` or `src/server/`.
 
 - Author instruction for this session (2026-12-09): no questions; decisions follow the design.
 - Branch: `system-states`.
+- Outcome (2026-12-10): shipped — PR #30; owed full e2e and red runs done on `main` afterwards.

@@ -51,15 +51,17 @@ export function EditBanner({
   );
 }
 
-export function NotSentPanel() {
+export function NotSentPanel({
+  explain = 'Send records a new call and shows its response here. The call this copy came from is not changed.',
+}: {
+  /** The Edit copy's line by default; an opened saved request with no call names no copy (saved-last-response). */
+  explain?: string;
+}) {
   return (
     <section className="not-sent" data-testid="not-sent">
       <Send aria-hidden="true" size={18} />
       <p className="title">Not sent yet</p>
-      <p className="explain">
-        Send records a new call and shows its response here. The call this copy
-        came from is not changed.
-      </p>
+      <p className="explain">{explain}</p>
     </section>
   );
 }

@@ -25,6 +25,7 @@ export const channels = {
   getTemplate: 'pigeon:get-template',
   dbStatus: 'pigeon:db-status',
   getCall: 'pigeon:get-call',
+  getLatestCall: 'pigeon:get-latest-call',
   replay: 'pigeon:replay',
   readBody: 'pigeon:read-body',
   describeBody: 'pigeon:describe-body',
@@ -118,6 +119,16 @@ export const ReplayInputSchema = z.strictObject({
 export type ReplayInput = z.infer<typeof ReplayInputSchema>;
 
 export const GetCallInputSchema = z.string().min(1);
+
+/**
+ * The newest call sent from a saved request that has a completion; with `environmentId`, only calls recorded under it
+ * (saved-last-response). Answered with a `GetCallResult`, `call: null` when there is none.
+ */
+export const GetLatestCallInputSchema = z.strictObject({
+  savedRequestId: z.string().min(1),
+  environmentId: z.string().min(1).optional(),
+});
+export type GetLatestCallInput = z.infer<typeof GetLatestCallInputSchema>;
 
 /**
  * The responses to one request: same method and URL path; query, fragment and host are not part of the key (slice 7).
@@ -589,6 +600,7 @@ export interface PigeonApi {
   listCalls: (input?: ListCallsInput) => Promise<ListHistoryResult>;
   dbStatus: () => Promise<DbStatusView>;
   getCall: (sendId: string) => Promise<GetCallResult>;
+  getLatestCall: (input: GetLatestCallInput) => Promise<GetCallResult>;
   listResponses: (input: ListResponsesInput) => Promise<ListCallsResult>;
   listRequestGroups: (
     input: ListRequestGroupsInput,

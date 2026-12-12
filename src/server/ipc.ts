@@ -34,6 +34,7 @@ import {
   type GetCallResult,
   GetCallInputSchema,
   GetCallResultSchema,
+  GetLatestCallInputSchema,
   type ListCallsResult,
   ListCallsInputSchema,
   ListCallsResultSchema,
@@ -324,6 +325,34 @@ export function registerIpc({ ipcMain, db, dbStatus }: IpcDeps): void {
       try {
         const call = await storeFor(database).getCall(
           sendId.data,
+          inFlightSendIds,
+        );
+        return GetCallResultSchema.parse({
+          ok: true,
+          call: call && toDetail(call),
+        });
+      } catch (error) {
+        return { ok: false, message: message(error) };
+      }
+    },
+  );
+
+  // saved-last-response: the call a saved request shows when it is opened, answered as getCall answers.
+  ipcMain.handle(
+    channels.getLatestCall,
+    async (_event, raw: unknown): Promise<GetCallResult> => {
+      const input = GetLatestCallInputSchema.safeParse(raw);
+      if (!input.success) {
+        return { ok: false, message: z.prettifyError(input.error) };
+      }
+      const database = db();
+      if (!database || dbStatus().status !== 'up') {
+        return { ok: false, message: 'Database not running' };
+      }
+      try {
+        const call = await storeFor(database).getLatestCall(
+          input.data.savedRequestId,
+          input.data.environmentId,
           inFlightSendIds,
         );
         return GetCallResultSchema.parse({

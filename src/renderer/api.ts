@@ -37,6 +37,7 @@ export const pigeon: PigeonApi = {
   getTemplate: call(channels.getTemplate),
   dbStatus: call(channels.dbStatus),
   getCall: call(channels.getCall),
+  getLatestCall: call(channels.getLatestCall),
   replay: call(channels.replay),
   readBody: call(channels.readBody),
   describeBody: call(channels.describeBody),

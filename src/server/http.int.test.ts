@@ -269,6 +269,9 @@ describe('operations over HTTP', () => {
       }),
       [channels.dbStatus]: await call(channels.dbStatus),
       [channels.getCall]: await call(channels.getCall, sent.send._id),
+      [channels.getLatestCall]: await call(channels.getLatestCall, {
+        savedRequestId: saved.id,
+      }),
       [channels.replay]: await call(channels.replay, {
         clientRequestId: 'all-2',
         sendId: sent.send._id,
@@ -408,6 +411,7 @@ describe('operations over HTTP', () => {
       configPath: '',
     });
     expect(answers[channels.getCall]).toMatchObject({ ok: true });
+    expect(answers[channels.getLatestCall]).toMatchObject({ ok: true });
     expect(answers[channels.replay]).toMatchObject({ ok: true });
     expect(answers[channels.listCalls]).toMatchObject({ ok: true });
     expect(saved.ok).toBe(true);

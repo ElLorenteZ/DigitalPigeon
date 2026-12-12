@@ -76,6 +76,7 @@ import {
   type SearchResult,
   type StatusOption,
   type TemplateSource,
+  type GetCallResult,
   type GetTemplateResult,
   type RequestForm as Form,
   type SavedRequestFolder,
@@ -154,6 +155,18 @@ export function App() {
   const currentStatuses = useRef(statuses);
   currentStatuses.current = statuses;
   const [result, setResult] = useState<SendResult | null>(null);
+  // saved-last-response: what an opened saved request shows in place of a response. `savedNotSent` when no call was
+  // sent from it under the environment selected at the open; `latestError` when that call could not be loaded. Cleared
+  // when the form is replaced or a Send or Replay starts.
+  const [savedNotSent, setSavedNotSent] = useState(false);
+  const [latestError, setLatestError] = useState<string | null>(null);
+  // The result an open loaded: it is shown where the form is, so it does not scroll the response into view (T2.9).
+  const quietResult = useRef<SendResult | null>(null);
+  // Counts Sends and Replays. An open's last call lands only if none started since the open (T2.10).
+  const runCount = useRef(0);
+  // The originSeq a running Send or Replay started at: its result lands, and its in-flight notice shows, only while
+  // originSeq is unchanged (an Edit or an open bumps it).
+  const runOrigin = useRef(0);
   // Where the latest Send or Replay came from, set when it starts (request-header-bar, revision 3): a Send from a form
   // identity, or a Replay with a sequence number. Only one runs at a time (Send gives way to Cancel while in flight).
   const [resultFrom, setResultFrom] = useState<ResultFrom | null>(null);
@@ -487,6 +500,8 @@ export function App() {
     from: { form: number } | { replay: number },
   ) => {
     endPendingEdit();
+    runCount.current += 1;
+    endSavedShow();
     const clientRequestId = crypto.randomUUID();
     setInFlightId(clientRequestId);
     setResultFrom(from);
@@ -494,7 +509,9 @@ export function App() {
     setResult(null);
     // An Edit made while this runs puts a copy in place of the form it ran for; its result is no response of the copy
     // or of whatever the copy becomes, so it is not shown (third code review, 1). It is recorded in History as always.
+    // Opening a saved request does the same (saved-last-response, author: "Keep B's last call").
     const editsAtStart = originSeq.current;
+    runOrigin.current = editsAtStart;
     const land = (landed: SendResult) => {
       if (originSeq.current === editsAtStart) setResult(landed);
     };
@@ -530,6 +547,10 @@ export function App() {
     latestEdit.current += 1;
     latestSavedOpen.current += 1;
     setEditLoading(false);
+  };
+  const endSavedShow = () => {
+    setSavedNotSent(false);
+    setLatestError(null);
   };
   const changeForm = (next: Form) => {
     endPendingEdit();
@@ -587,6 +608,7 @@ export function App() {
     // The banner names the call; the response area shows "Not sent yet" until a response belongs to the copy
     // (screen 10). A send still in flight from the form before keeps its own origin, so it does not fill it.
     setOrigin(callOrigin(send, completion, state, ++originSeq.current));
+    endSavedShow();
     setDetected(null);
     setResult(null);
     setPickedFor(null);
@@ -621,6 +643,7 @@ export function App() {
     setTemplatesError(null);
     formIdentity.current += 1;
     leaveCopy();
+    endSavedShow();
     // The notice names the template's source, from the list the sidebar shows (A3); the template's name otherwise.
     const listed = templateSources
       .flatMap((source) => source.templates.map((t) => ({ source, t })))
@@ -704,6 +727,51 @@ export function App() {
     setSavedName(savedRequest.name);
     setFormCurl(null);
     showRequest();
+    // saved-last-response: the response area shows the newest call sent from this saved request under the environment
+    // selected now, or "Not sent yet". A Send still in flight from the form before does not land under it (author: "Keep
+    // B's last call"): it is recorded in History as always.
+    originSeq.current += 1;
+    setResult(null);
+    setPickedFor(null);
+    setResultFrom(null);
+    endSavedShow();
+    const identity = formIdentity.current;
+    const runsAtOpen = runCount.current;
+    const environmentAtOpen = currentEnvironment.current;
+    let latest: GetCallResult;
+    try {
+      latest = await pigeon.getLatestCall({
+        savedRequestId: savedRequest.id,
+        ...(environmentAtOpen === null
+          ? {}
+          : { environmentId: environmentAtOpen }),
+      });
+    } catch (error) {
+      latest = { ok: false, message: errorText(error) };
+    }
+    // Typing in the form keeps the answer; a replaced form or a Send or Replay started since does not (T2.10).
+    if (identity !== formIdentity.current || runsAtOpen !== runCount.current) {
+      return;
+    }
+    if (!latest.ok) {
+      setLatestError(latest.message);
+    } else if (!latest.call) {
+      setSavedNotSent(true);
+    } else if (latest.call.state === 'unreadable' || !latest.call.completion) {
+      setLatestError(
+        latest.call.state === 'unreadable'
+          ? latest.call.error
+          : 'The last call has no response',
+      );
+    } else {
+      const shown: SendResult = {
+        ok: true,
+        send: latest.call.send,
+        completion: latest.call.completion,
+      };
+      quietResult.current = shown;
+      setResult(shown);
+    }
   };
   // One save at a time: Save and Save as new are unavailable while one is in flight (second code review, 1).
   const [saving, setSaving] = useState(false);
@@ -766,6 +834,7 @@ export function App() {
   const newForm = () => {
     setView('workspace');
     formIdentity.current += 1;
+    endSavedShow();
     setOrigin(null);
     setDetected(null);
     changeForm(EMPTY_FORM);
@@ -952,7 +1021,10 @@ export function App() {
   // Again when the responses strip first appears: it loads after the result and pushes the body down (slice 7).
   const hasResponses = responses.length > 0;
   useEffect(() => {
-    if (result) resultRegion.current?.scrollIntoView({ block: 'nearest' });
+    // A result an open loaded stays where it is: the open shows the form (T2.9, saved-last-response).
+    if (result && result !== quietResult.current) {
+      resultRegion.current?.scrollIntoView({ block: 'nearest' });
+    }
   }, [result, hasResponses]);
   // History grouped by request, the default, or by day; kept in this browser (history-grouping).
   const [grouping, setGrouping] = usePreference(
@@ -1619,7 +1691,7 @@ export function App() {
               <CurlView testId="form-curl" outcome={formCurl} />
             </div>
             <SystemNotice status={status} />
-            {inFlight && !notSent ? (
+            {inFlight && !notSent && runOrigin.current === originSeq.current ? (
               <InFlightNotice
                 recorded={shownHistory.some((c) => c.state === 'in-flight')}
               />
@@ -1627,6 +1699,12 @@ export function App() {
             <div ref={resultRegion}>
               {notSent ? (
                 <NotSentPanel />
+              ) : savedNotSent ? (
+                <NotSentPanel explain="Send records a new call and shows its response here." />
+              ) : latestError ? (
+                <p data-testid="latest-error" className="error">
+                  The last response could not be loaded: {latestError}
+                </p>
               ) : (
                 <ResultView
                   result={result}

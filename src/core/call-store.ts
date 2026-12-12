@@ -84,6 +84,42 @@ export function createCallStore(db: Db) {
     },
 
     /**
+     * The newest call sent from a saved request that has a completion (a response or an error), with its full response
+     * body; with `environmentId`, only calls recorded under that environment. `null` when there is none
+     * (saved-last-response).
+     */
+    getLatestCall: async (
+      savedRequestId: string,
+      environmentId: string | undefined,
+      inFlight: ReadonlySet<string>,
+    ): Promise<Call<SendDoc> | null> => {
+      const filter = { savedRequestId, ...inEnvironment(environmentId) };
+      for await (const sent of sends
+        .find(filter, { projection: { _id: 1 } })
+        .sort({ sentAt: -1 })) {
+        const sendId = String(sent._id);
+        const rawCompletion = await completions.findOne(
+          { sendId },
+          { promoteBuffers: true },
+        );
+        if (!rawCompletion) continue;
+        const rawSend = await sends.findOne(
+          { _id: sendId },
+          { promoteBuffers: true },
+        );
+        if (!rawSend) continue;
+        return toCall(
+          rawSend,
+          rawCompletion,
+          inFlight,
+          SendDocSchema,
+          CompletionDocSchema,
+        );
+      }
+      return null;
+    },
+
+    /**
      * Newest first. Sends whose ids are in `inFlight` are still running in this process. With `environmentId`, only the
      * calls recorded under that environment, filtered before the limit (environment-aware-history). With `statuses`, only
      * the calls answered with one of them, `''` meaning no response, also before the limit (history-status-filter). An

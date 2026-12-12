@@ -289,6 +289,7 @@ test('the store offers no way to update a call; deleting one is deleteCall (slic
     'bodies',
     'deleteCall',
     'getCall',
+    'getLatestCall',
     'historyMark',
     'insertCompletion',
     'insertSend',
@@ -1167,5 +1168,123 @@ describe('status filter', () => {
     } finally {
       await markDb.drop();
     }
+  });
+});
+
+// saved-last-response, phase 1: the newest call sent from a saved request that has a completion (a response or an
+// error), under the selected environment when one is given. Reads only.
+describe('getLatestCall', () => {
+  let latestDb: TestDb;
+  let store: ReturnType<typeof createCallStore>;
+  const at = (n: number) =>
+    new Date(Date.UTC(2026, 11, 12, 8, 0, 0) + n * 1000);
+  const doc = (
+    id: string,
+    n: number,
+    savedRequestId: string | null,
+    environmentId?: string,
+  ): SendDoc => ({
+    _id: id,
+    schemaVersion: 1,
+    sentAt: at(n),
+    request: { ...request, url: `http://l.test/${id}` },
+    ...(savedRequestId ? { savedRequestId } : {}),
+    ...(environmentId
+      ? {
+          environment: {
+            id: environmentId,
+            name: environmentId,
+            baseUrl: `http://${environmentId}.test/`,
+          },
+        }
+      : {}),
+  });
+  const answered = (sendId: string, body: number[]): CompletionDoc => ({
+    ...completion(`c-${sendId}`, sendId, body),
+    completedAt: at(1000),
+  });
+  const failed = (sendId: string): CompletionDoc => ({
+    _id: `c-${sendId}`,
+    schemaVersion: 1,
+    sendId,
+    completedAt: at(1000),
+    durationMs: 3,
+    error: { code: 'network', message: 'connect ECONNREFUSED' },
+  });
+  const idOf = (call: Call | null) =>
+    call && call.state !== 'unreadable' ? call.send._id : null;
+  const inFlight = new Set(['x-flight']);
+
+  beforeAll(async () => {
+    latestDb = await openTestDb();
+    store = createCallStore(latestDb.db);
+    // Saved request X: two answered calls, then a newer one under environment E, then two without a completion
+    // (one in flight, one interrupted). Saved request Y and an unlinked call are newer than all of them.
+    const seed: [
+      string,
+      number,
+      string | null,
+      string | undefined,
+      'ok' | 'error' | null,
+    ][] = [
+      ['x-old', 1, 'X', undefined, 'ok'],
+      ['x-new', 2, 'X', undefined, 'ok'],
+      ['x-env', 3, 'X', 'E', 'ok'],
+      ['x-flight', 4, 'X', undefined, null],
+      ['x-gone', 5, 'X', undefined, null],
+      ['y-1', 6, 'Y', undefined, 'ok'],
+      ['none-1', 7, null, undefined, 'ok'],
+      ['z-err', 8, 'Z', undefined, 'error'],
+      ['z-old', 7, 'Z', undefined, 'ok'],
+    ];
+    for (const [id, n, saved, env, outcome] of seed) {
+      await store.insertSend(doc(id, n, saved, env));
+      if (outcome === 'ok') await store.insertCompletion(answered(id, [n]));
+      if (outcome === 'error') await store.insertCompletion(failed(id));
+    }
+  });
+
+  afterAll(async () => {
+    await latestDb?.drop();
+  });
+
+  test('is the newest call from the saved request that has a completion, with its full body', async () => {
+    const call = await store.getLatestCall('X', undefined, inFlight);
+    expect(idOf(call)).toBe('x-env');
+    expect(call?.state).toBe('completed');
+    const completion =
+      call && call.state !== 'unreadable' ? call.completion : null;
+    const body =
+      completion && 'response' in completion && 'body' in completion.response
+        ? completion.response.body
+        : null;
+    expect(body instanceof Uint8Array ? [...body] : body).toEqual([3]);
+  });
+
+  test('with an environment, only calls recorded under it count', async () => {
+    expect(idOf(await store.getLatestCall('X', 'E', inFlight))).toBe('x-env');
+    expect(idOf(await store.getLatestCall('X', 'F', inFlight))).toBeNull();
+    expect(idOf(await store.getLatestCall('Y', 'E', inFlight))).toBeNull();
+  });
+
+  test('a call answered with an error counts as the newest', async () => {
+    expect(idOf(await store.getLatestCall('Z', undefined, inFlight))).toBe(
+      'z-err',
+    );
+  });
+
+  test('is null for a saved request with no calls', async () => {
+    expect(await store.getLatestCall('W', undefined, inFlight)).toBeNull();
+  });
+
+  test('changes no send or completion', async () => {
+    const before = await store.listCalls(100, inFlight, {
+      includeBodies: true,
+    });
+    await store.getLatestCall('X', undefined, inFlight);
+    await store.getLatestCall('X', 'E', inFlight);
+    expect(
+      await store.listCalls(100, inFlight, { includeBodies: true }),
+    ).toEqual(before);
   });
 });

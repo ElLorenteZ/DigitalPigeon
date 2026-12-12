@@ -306,3 +306,84 @@ test('list operations refuse an environment that is not an id string', async () 
     await call(channels.listCalls, { environmentId: 'env-1' }),
   ).toMatchObject({ ok: true });
 });
+
+// saved-last-response, phase 1: the newest call sent from a saved request, with its bodies as plain bytes; a replay
+// keeps the link, so it is the newest; refusals and the database being down answer as getCall does.
+test('getLatestCall answers the newest call sent from a saved request, a replay included', async () => {
+  capture.respondWith({ status: 200, body: Buffer.from('latest') });
+  const saved = (await call(channels.saveSavedRequest, {
+    name: 'Latest',
+    request: {
+      method: 'GET',
+      url: `${capture.url}/latest`,
+      queryRows: [],
+      headerRows: [],
+    },
+  })) as unknown as { ok: true; id: string };
+  expect(
+    await call(channels.getLatestCall, { savedRequestId: saved.id }),
+  ).toEqual({ ok: true, call: null });
+
+  const sent = (await call(channels.send, {
+    clientRequestId: 'latest-1',
+    method: 'GET',
+    url: `${capture.url}/latest`,
+    queryRows: [],
+    headerRows: [],
+    savedRequestId: saved.id,
+  })) as unknown as { ok: true; send: { _id: string } };
+  const replayed = (await call(channels.replay, {
+    clientRequestId: 'latest-2',
+    sendId: sent.send._id,
+  })) as unknown as { ok: true; send: { _id: string } };
+
+  const latest = (await call(channels.getLatestCall, {
+    savedRequestId: saved.id,
+  })) as unknown as {
+    ok: true;
+    call: {
+      state: string;
+      send: { _id: string };
+      completion: { response: { body: Uint8Array } };
+    };
+  };
+  expect(latest.call.send._id).toBe(replayed.send._id);
+  expect(latest.call.state).toBe('completed');
+  expect(Buffer.isBuffer(latest.call.completion.response.body)).toBe(false);
+  expect(Buffer.from(latest.call.completion.response.body).toString()).toBe(
+    'latest',
+  );
+  expect(
+    await call(channels.getLatestCall, {
+      savedRequestId: saved.id,
+      environmentId: 'no-such-environment',
+    }),
+  ).toEqual({ ok: true, call: null });
+});
+
+test('getLatestCall refuses input that is not a saved request id, and says when the database is not running', async () => {
+  for (const input of [
+    undefined,
+    {},
+    { savedRequestId: '' },
+    { savedRequestId: 5 },
+    { savedRequestId: 'a', environmentId: '' },
+    { savedRequestId: 'a', extra: true },
+  ]) {
+    expect(await call(channels.getLatestCall, input)).toMatchObject({
+      ok: false,
+    });
+  }
+  const local = new Map<string, Handler>();
+  registerIpc({
+    ipcMain: {
+      handle: (channel: string, handler: Handler) =>
+        local.set(channel, handler),
+    } as Registrar,
+    db: () => undefined,
+    dbStatus: () => ({ status: 'down', configPath: '' }),
+  });
+  expect(
+    await local.get(channels.getLatestCall)?.(null, { savedRequestId: 'a' }),
+  ).toEqual({ ok: false, message: 'Database not running' });
+});

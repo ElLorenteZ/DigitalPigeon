@@ -1,11 +1,11 @@
 ---
 change_id: saved-last-response
 title: Opening a saved request shows the latest call sent from it
-status: new
+status: closed
 ticket: null
 created: 2026-12-12
 updated: 2026-12-12
-closed: null
+closed: 2026-12-12
 produced-by: lz-change
 ---
 
@@ -40,3 +40,6 @@ When I click on saved request on the left I want to see last request submitted b
   (`CallDetailSchema`), via `ResultView` (`src/renderer/response/result-view.tsx`).
 - Current behaviour: `openSaved` (`src/renderer/app.tsx:661`) keeps the previous response unless the form was an
   Edit copy (`leaveCopy`).
+- Outcome (2026-12-12): shipped in PR #32 (merge `d7bf4f6`). Opening a saved request shows its newest call under the
+  selected environment, "Not sent yet", or why it could not be loaded. `/code-review` findings left open at the author's
+  request (`review.md` F4); a follow-up change is the place for items 1, 2, 4–7.

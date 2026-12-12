@@ -1,11 +1,11 @@
 ---
 change_id: saved-last-response-fixes
 title: Fix the open code-review findings of saved-last-response
-status: new
+status: closed
 ticket: null
 created: 2026-12-12
-updated: 2026-12-12
-closed: null
+updated: 2026-12-13
+closed: 2026-12-13
 produced-by: lz-change
 ---
 
@@ -43,3 +43,6 @@ ten findings.
 - Follow-up of `saved-last-response` (PR #32, archived at `context/archive/saved-last-response/`).
 - Item 10 predates `saved-last-response`: its result view never cleared a deleted `result`; the change made it
   reachable from an open.
+- Outcome (2026-12-13): shipped in PR #33 (merge `1fc14d6`). All ten findings fixed, plus three further
+  `/code-review` rounds (review F5–F8, plan Phases 5–8); F7 items 2–4 and F8 items 1, 4 accepted by the author; no
+  review pass after Phase 8, by the author's choice.

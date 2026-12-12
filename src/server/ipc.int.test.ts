@@ -359,6 +359,12 @@ test('getLatestCall answers the newest call sent from a saved request, a replay 
       environmentId: 'no-such-environment',
     }),
   ).toEqual({ ok: true, call: null });
+  // A call still in its undo window is passed over: the send before the replay is the newest then.
+  const excluding = (await call(channels.getLatestCall, {
+    savedRequestId: saved.id,
+    excludeIds: [replayed.send._id],
+  })) as unknown as { call: { send: { _id: string } } };
+  expect(excluding.call.send._id).toBe(sent.send._id);
 });
 
 test('getLatestCall refuses input that is not a saved request id, and says when the database is not running', async () => {
@@ -369,6 +375,9 @@ test('getLatestCall refuses input that is not a saved request id, and says when 
     { savedRequestId: 5 },
     { savedRequestId: 'a', environmentId: '' },
     { savedRequestId: 'a', extra: true },
+    { savedRequestId: 'a', excludeIds: 'x' },
+    { savedRequestId: 'a', excludeIds: [''] },
+    { savedRequestId: 'a', excludeIds: Array.from({ length: 501 }, () => 'x') },
   ]) {
     expect(await call(channels.getLatestCall, input)).toMatchObject({
       ok: false,

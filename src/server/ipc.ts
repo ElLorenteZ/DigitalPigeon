@@ -354,6 +354,7 @@ export function registerIpc({ ipcMain, db, dbStatus }: IpcDeps): void {
           input.data.savedRequestId,
           input.data.environmentId,
           inFlightSendIds,
+          input.data.excludeIds,
         );
         return GetCallResultSchema.parse({
           ok: true,

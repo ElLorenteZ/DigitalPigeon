@@ -1,6 +1,6 @@
 ---
 produced-by: lz-lessons
-updated: 2026-12-09
+updated: 2026-12-12
 standing-rules: 9
 ---
 
@@ -510,3 +510,14 @@ the stored choice until `environment-pill` added one, which failed only under `-
 its own scenario, this one leaked into others. Two findings, not one rule yet. A candidate check for this one: every
 `stubOperation` is restored (after `settle`) before its scenario ends.
 Source: `context/archive/environment-pill/raw/progress.md`, Phase 2.
+
+### 2026-12-12 — A viewport check passed with its guard removed because nothing scrolled
+
+`saved-last-response` scenario (a) asserted the URL stays in view after an open loads a response. With the
+scroll guard removed it still passed: at 1100×800 the response panel of a short form ended at about 704 px, so
+`scrollIntoView({ block: 'nearest' })` moved nothing. The scenario was rerun in a 1100×500 window, where removing the
+guard puts the URL out of view. Same class as the 2026-11-06 entry above (8 History rows passed without the fix; 30
+were needed): a viewport fixture too small to produce the out-of-view condition. Two incidents, but not promoted:
+standing rule "Show each test red with the behaviour it protects removed" caught both, so a separate rule would
+restate it. If a third incident is not caught by a red run, promote a rule that sizes the fixture to the failure.
+Source: `context/archive/saved-last-response/raw/progress.md`, Phase 2 red runs.

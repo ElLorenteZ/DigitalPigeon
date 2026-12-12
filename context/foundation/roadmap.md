@@ -120,7 +120,7 @@ needs a change there is re-cut.
   directory" picker and the base-address option are not built (they need `src/core/`); the author decides whether to
   build them or remove them from screen 05.
 - Before slice 8: screen 04's URL column overlaps the Environment column in the design; fix the design first.
-- Any slice touching the status bar: the design reads "v0.1 · M1"; the app's version is `0.0.2-alfa`.
+- Any slice touching the status bar: the design reads "v0.1 · M1"; the app's version is `0.0.3-alfa`.
 
 **Calibration:** `workspace-shell` (screens 01–02 shell, renderer only) took one day, most of it porting 43 e2e
 journeys to the new structure, and its code review found 10 issues. Slices 7–9 of M1 took under a day each with 9–10

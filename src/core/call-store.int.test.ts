@@ -300,7 +300,10 @@ test('the store offers no way to update a call; deleting one is deleteCall (slic
     'searchCalls',
     'sweepOrphanBodies',
   ]);
-  expect(Object.keys(callStoreModule).sort()).toEqual(['createCallStore']);
+  expect(Object.keys(callStoreModule).sort()).toEqual([
+    'LATEST_UNREADABLE_LIMIT',
+    'createCallStore',
+  ]);
 });
 
 // Slice 7 (responses-strip): the calls that are responses to one request: same method, same URL path. The query string,
@@ -1275,6 +1278,89 @@ describe('getLatestCall', () => {
 
   test('is null for a saved request with no calls', async () => {
     expect(await store.getLatestCall('W', undefined, inFlight)).toBeNull();
+  });
+
+  // saved-last-response-fixes, phase 1 (items 6, 9).
+  test('sends are indexed by saved request and time', async () => {
+    const indexes = await latestDb.db.collection('sends').indexes();
+    expect(indexes.map((i) => i.key)).toContainEqual({
+      savedRequestId: 1,
+      sentAt: -1,
+    });
+  });
+
+  test('the last-call read creates its index on a store that has not written yet (F8 item 2)', async () => {
+    const fresh = await openTestDb();
+    try {
+      await createCallStore(fresh.db).getLatestCall(
+        'nothing',
+        undefined,
+        new Set(),
+      );
+      const indexes = await fresh.db.collection('sends').indexes();
+      expect(indexes.map((i) => i.key)).toContainEqual({
+        savedRequestId: 1,
+        sentAt: -1,
+      });
+    } finally {
+      await fresh.drop();
+    }
+  });
+
+  test('an unreadable newest call is passed over for an older readable one; alone, it is returned', async () => {
+    // U: a readable call, then a newer one whose completion fails its schema. V: only such a call.
+    await store.insertSend(doc('u-old', 10, 'U'));
+    await store.insertCompletion(answered('u-old', [10]));
+    for (const [id, saved] of [
+      ['u-bad', 'U'],
+      ['v-bad', 'V'],
+    ] as const) {
+      await store.insertSend(doc(id, 11, saved));
+      await latestDb.db.collection('completions').insertOne({
+        _id: `c-${id}` as never,
+        schemaVersion: 99,
+        sendId: id,
+      });
+    }
+    expect(idOf(await store.getLatestCall('U', undefined, inFlight))).toBe(
+      'u-old',
+    );
+    expect(await store.getLatestCall('V', undefined, inFlight)).toMatchObject({
+      state: 'unreadable',
+      id: 'v-bad',
+    });
+  });
+
+  // saved-last-response-fixes, code review items 6 and 7.
+  test('at most LATEST_UNREADABLE_LIMIT unreadable calls are passed over, then the first is returned', async () => {
+    await store.insertSend(doc('w-old', 20, 'W2'));
+    await store.insertCompletion(answered('w-old', [20]));
+    for (let n = 0; n <= callStoreModule.LATEST_UNREADABLE_LIMIT; n += 1) {
+      const id = `w-bad-${n}`;
+      await store.insertSend(doc(id, 100 - n, 'W2'));
+      await latestDb.db.collection('completions').insertOne({
+        _id: `c-${id}` as never,
+        schemaVersion: 99,
+        sendId: id,
+      });
+    }
+    expect(await store.getLatestCall('W2', undefined, inFlight)).toMatchObject({
+      state: 'unreadable',
+      id: 'w-bad-0',
+    });
+  });
+
+  test('calls named in exclude are passed over', async () => {
+    expect(
+      idOf(await store.getLatestCall('X', undefined, inFlight, ['x-env'])),
+    ).toBe('x-new');
+    expect(
+      await store.getLatestCall('X', undefined, inFlight, [
+        'x-env',
+        'x-new',
+        'x-old',
+      ]),
+    ).toBeNull();
   });
 
   test('changes no send or completion', async () => {

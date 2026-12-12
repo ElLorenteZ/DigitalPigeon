@@ -30,6 +30,14 @@ export type Call<Send extends SendDoc | SendSummary = SendDoc | SendSummary> =
     }
   | { state: 'unreadable'; id: string; error: string };
 
+/**
+ * getLatestCall passes over at most this many unreadable calls; the next unreadable one ends the search and the first
+ * is returned, so a history of old schema versions does not make every open walk it (saved-last-response-fixes, code
+ * review item 6). Calls with no completion (in flight, interrupted) are passed over without a cap: they cost one
+ * indexed lookup each (third code review, F6 item 7).
+ */
+export const LATEST_UNREADABLE_LIMIT = 20;
+
 export function createCallStore(db: Db) {
   const sends = db.collection<SendDoc>('sends');
   const completions = db.collection<CompletionDoc>('completions');
@@ -39,6 +47,8 @@ export function createCallStore(db: Db) {
   const ensureIndexes = () =>
     (indexes ??= Promise.all([
       sends.createIndex({ sentAt: -1 }),
+      // getLatestCall (saved-last-response-fixes, item 6).
+      sends.createIndex({ savedRequestId: 1, sentAt: -1 }),
       completions.createIndex({ sendId: 1 }),
     ]).catch((error: unknown) => {
       indexes = undefined;
@@ -86,14 +96,25 @@ export function createCallStore(db: Db) {
     /**
      * The newest call sent from a saved request that has a completion (a response or an error), with its full response
      * body; with `environmentId`, only calls recorded under that environment. `null` when there is none
-     * (saved-last-response).
+     * (saved-last-response). An unreadable call is passed over for an older readable one, and returned only when no
+     * readable one exists (saved-last-response-fixes, item 9).
      */
     getLatestCall: async (
       savedRequestId: string,
       environmentId: string | undefined,
       inFlight: ReadonlySet<string>,
+      /** Calls passed over: the renderer's calls still in their undo window (code review item 7). */
+      exclude: readonly string[] = [],
     ): Promise<Call<SendDoc> | null> => {
-      const filter = { savedRequestId, ...inEnvironment(environmentId) };
+      // An open can come before any send of the session: the read makes sure its index exists (F8 item 2).
+      await ensureIndexes();
+      const filter: Filter<SendDoc> = {
+        savedRequestId,
+        ...inEnvironment(environmentId),
+        ...(exclude.length > 0 ? { _id: { $nin: [...exclude] } } : {}),
+      };
+      let unreadable: Call<SendDoc> | null = null;
+      let passedOver = 0;
       for await (const sent of sends
         .find(filter, { projection: { _id: 1 } })
         .sort({ sentAt: -1 })) {
@@ -108,15 +129,19 @@ export function createCallStore(db: Db) {
           { promoteBuffers: true },
         );
         if (!rawSend) continue;
-        return toCall(
+        const call = toCall(
           rawSend,
           rawCompletion,
           inFlight,
           SendDocSchema,
           CompletionDocSchema,
         );
+        if (call.state !== 'unreadable') return call;
+        unreadable ??= call;
+        passedOver += 1;
+        if (passedOver > LATEST_UNREADABLE_LIMIT) return unreadable;
       }
-      return null;
+      return unreadable;
     },
 
     /**

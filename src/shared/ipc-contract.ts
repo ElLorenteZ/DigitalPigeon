@@ -127,6 +127,8 @@ export const GetCallInputSchema = z.string().min(1);
 export const GetLatestCallInputSchema = z.strictObject({
   savedRequestId: z.string().min(1),
   environmentId: z.string().min(1).optional(),
+  /** Calls passed over: those still in their undo window (saved-last-response-fixes, code review item 7). */
+  excludeIds: z.array(z.string().min(1).max(4096)).max(500).optional(),
 });
 export type GetLatestCallInput = z.infer<typeof GetLatestCallInputSchema>;
 

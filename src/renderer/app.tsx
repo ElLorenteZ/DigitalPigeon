@@ -136,6 +136,9 @@ const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 
 export function App() {
   const [status, setStatus] = useState<StatusView | null>(null);
+  // Read by the last-call load after an await (saved-last-response-fixes, item 7).
+  const statusRef = useRef(status);
+  statusRef.current = status;
   // History for the environment and the statuses it was fetched for ('' = All), so a list for one environment or
   // selection is never shown under another (environment-aware-history, history-status-filter; T2.10). `mark` moves
   // whenever the environment's calls change, whatever statuses are selected.
@@ -160,13 +163,30 @@ export function App() {
   // when the form is replaced or a Send or Replay starts.
   const [savedNotSent, setSavedNotSent] = useState(false);
   const [latestError, setLatestError] = useState<string | null>(null);
+  const savedNotSentRef = useRef(savedNotSent);
+  savedNotSentRef.current = savedNotSent;
   // The result an open loaded: it is shown where the form is, so it does not scroll the response into view (T2.9).
   const quietResult = useRef<SendResult | null>(null);
-  // Counts Sends and Replays. An open's last call lands only if none started since the open (T2.10).
+  const resultRef = useRef(result);
+  resultRef.current = result;
+  // Counts Sends and Replays started, and their results landed. An open's last call lands only if neither changed since
+  // the load started (T2.10; saved-last-response-fixes, item 1).
   const runCount = useRef(0);
-  // The originSeq a running Send or Replay started at: its result lands, and its in-flight notice shows, only while
-  // originSeq is unchanged (an Edit or an open bumps it).
-  const runOrigin = useRef(0);
+  const landCount = useRef(0);
+  // The running Send or Replay (one at a time): the saved request it belongs to, given by its caller (a Send: the
+  // form's link; a Replay: the replayed call's), what it sends, and the originSeq it started at. Its result lands, and
+  // its in-flight notice shows, only while originSeq is unchanged; otherwise it is named (saved-last-response-fixes,
+  // items 1, 2, 8; author: "Say what is running").
+  type Running = {
+    savedRequestId: string | null;
+    label: string;
+    origin: number;
+  };
+  const [running, setRunning] = useState<Running | null>(null);
+  const runningRef = useRef(running);
+  runningRef.current = running;
+  // originSeq as state, for what renders from it (item 8). Bumped together by bumpOrigin.
+  const [originEpoch, setOriginEpoch] = useState(0);
   // Where the latest Send or Replay came from, set when it starts (request-header-bar, revision 3): a Send from a form
   // identity, or a Replay with a sequence number. Only one runs at a time (Send gives way to Cancel while in flight).
   const [resultFrom, setResultFrom] = useState<ResultFrom | null>(null);
@@ -180,6 +200,26 @@ export function App() {
   originRef.current = origin;
   // Orders Edits and Replays, so a replay started after an Edit can be told from one started before.
   const originSeq = useRef(0);
+  const bumpOrigin = () => {
+    originSeq.current += 1;
+    setOriginEpoch(originSeq.current);
+    return originSeq.current;
+  };
+  // Whether a running Send or Replay shows under the form (saved-last-response-fixes, code review items 1, 2, 4; fourth
+  // review, F7 item 1): while nothing replaced the form since it started (originSeq: an open, New, a template, an Edit
+  // and Save as new bump it), or while the form is linked to the saved request the run belongs to, whatever was opened
+  // in between. A Replay from the call view of another request's call therefore shows under the form it started from.
+  const belongsHere = (
+    run: Running,
+    linkId: string | null,
+    originNow: number,
+  ) =>
+    run.origin === originNow ||
+    (run.savedRequestId !== null && run.savedRequestId === linkId);
+  // A reload asked for while the form's own run was going: it runs when that run ends, so the area shows the last call
+  // under the environment selected then (code review item 2).
+  // The saved request it was asked for: it runs only if the form is still linked to it (F6 item 3).
+  const reloadAfterRun = useRef<string | null>(null);
   // The environment a full URL was recorded under, when the select moved to it (screen 11; request-header-bar, phase
   // 4). Cleared at the next send, a form replacement, or the user changing the select (revision 2, R5).
   // The environment's id: the notice shows only while the select still shows it, under its current name (second code
@@ -193,6 +233,9 @@ export function App() {
   // the store when their timer ends (author 2026-11-11: "held in the app"). A tab closed inside the window deletes
   // nothing: the call stays.
   const [held, setHeld] = useState<ReadonlySet<string>>(new Set());
+  // Read by the last-call load: calls in their undo window are passed over (saved-last-response-fixes, item 7).
+  const heldRef = useRef(held);
+  heldRef.current = held;
   const holdTimers = useRef(new Map<string, number>());
   // One toast per pending delete, and one per failed delete (code review of delete-with-undo, 4).
   const [deleteToasts, setDeleteToasts] = useState<
@@ -498,6 +541,7 @@ export function App() {
   const run = async (
     invoke: (clientRequestId: string) => Promise<SendResult>,
     from: { form: number } | { replay: number },
+    owner: { savedRequestId: string | null; label: string },
   ) => {
     endPendingEdit();
     runCount.current += 1;
@@ -511,9 +555,16 @@ export function App() {
     // or of whatever the copy becomes, so it is not shown (third code review, 1). It is recorded in History as always.
     // Opening a saved request does the same (saved-last-response, author: "Keep B's last call").
     const editsAtStart = originSeq.current;
-    runOrigin.current = editsAtStart;
+    const thisRun: Running = { ...owner, origin: editsAtStart };
+    runningRef.current = thisRun;
+    setRunning(thisRun);
     const land = (landed: SendResult) => {
-      if (originSeq.current === editsAtStart) setResult(landed);
+      if (
+        belongsHere(thisRun, formLinkRef.current?.id ?? null, originSeq.current)
+      ) {
+        landCount.current += 1;
+        setResult(landed);
+      }
     };
     try {
       land(await invoke(clientRequestId));
@@ -525,6 +576,13 @@ export function App() {
       });
     } finally {
       setInFlightId(null);
+      runningRef.current = null;
+      setRunning(null);
+      const putOff = reloadAfterRun.current;
+      reloadAfterRun.current = null;
+      if (putOff !== null && formLinkRef.current?.id === putOff) {
+        void loadLastCall(putOff, currentEnvironment.current);
+      }
       await refreshHistory();
       // A send changes what the filtered views list even when the History list it filters does not (environment-aware-
       // history, A3): every view keyed on historyMark refetches.
@@ -551,6 +609,17 @@ export function App() {
   const endSavedShow = () => {
     setSavedNotSent(false);
     setLatestError(null);
+  };
+  // A last response an open loaded belongs to that saved request: New, a template and Save as new drop it
+  // (saved-last-response-fixes, items 4, 5). A response the user sent stays, as before.
+  const dropLoaded = () => {
+    if (
+      resultRef.current !== null &&
+      resultRef.current === quietResult.current
+    ) {
+      setResult(null);
+      setPickedFor(null);
+    }
   };
   const changeForm = (next: Form) => {
     endPendingEdit();
@@ -607,11 +676,12 @@ export function App() {
     formIdentity.current += 1;
     // The banner names the call; the response area shows "Not sent yet" until a response belongs to the copy
     // (screen 10). A send still in flight from the form before keeps its own origin, so it does not fill it.
-    setOrigin(callOrigin(send, completion, state, ++originSeq.current));
+    setOrigin(callOrigin(send, completion, state, bumpOrigin()));
     endSavedShow();
     setDetected(null);
     setResult(null);
     setPickedFor(null);
+    formLinkRef.current = null;
     setFormLink(null);
     setBaseline(null);
     setFormFolderId(null);
@@ -643,7 +713,9 @@ export function App() {
     setTemplatesError(null);
     formIdentity.current += 1;
     leaveCopy();
+    bumpOrigin();
     endSavedShow();
+    dropLoaded();
     // The notice names the template's source, from the list the sidebar shows (A3); the template's name otherwise.
     const listed = templateSources
       .flatMap((source) => source.templates.map((t) => ({ source, t })))
@@ -667,6 +739,7 @@ export function App() {
           },
     );
     setDetected(null);
+    formLinkRef.current = null;
     setFormLink(null);
     setBaseline(null);
     setFormFolderId(null);
@@ -679,6 +752,130 @@ export function App() {
     setFormCurl(null);
     showRequest();
   };
+
+  // The newest call sent from a saved request under an environment, into the response area (saved-last-response).
+  // Used by an open and, in saved-last-response-fixes, by an environment choice, a completed delete and the database
+  // coming up. The environment is a parameter: inside a choice's handler `currentEnvironment` still holds the old id.
+  // The answer is dropped when the form was replaced, a Send or Replay started or landed, or a later load began (T2.10);
+  // typing in the form keeps it.
+  const lastCallLoad = useRef(0);
+  const loadLastCall = async (
+    savedRequestId: string,
+    environmentAtLoad: string | null,
+  ) => {
+    setResult(null);
+    setPickedFor(null);
+    // The form's own run keeps its source, so its result lands as this form's (code review item 5).
+    const run = runningRef.current;
+    if (!run || !belongsHere(run, savedRequestId, originSeq.current)) {
+      setResultFrom(null);
+    }
+    endSavedShow();
+    const thisLoad = ++lastCallLoad.current;
+    // With the database not up the area stays empty and the system notice speaks; the load runs when it comes up
+    // (saved-last-response-fixes, item 7; author: "Reload when up").
+    if (statusRef.current?.status !== 'up') return;
+    const identity = formIdentity.current;
+    const runsAtLoad = runCount.current;
+    const landsAtLoad = landCount.current;
+    let latest: GetCallResult;
+    try {
+      latest = await pigeon.getLatestCall({
+        savedRequestId,
+        ...(environmentAtLoad === null
+          ? {}
+          : { environmentId: environmentAtLoad }),
+        // Calls in their undo window are not shown in a deleted call's place (code review item 7).
+        ...(heldRef.current.size > 0
+          ? // The 500 most recently held, should more be held at once (F6 item 6; the contract's cap).
+            { excludeIds: [...heldRef.current].slice(-500) }
+          : {}),
+      });
+    } catch (error) {
+      latest = { ok: false, message: errorText(error) };
+    }
+    if (
+      thisLoad !== lastCallLoad.current ||
+      identity !== formIdentity.current ||
+      runsAtLoad !== runCount.current ||
+      landsAtLoad !== landCount.current
+    ) {
+      return;
+    }
+    if (!latest.ok) {
+      setLatestError(latest.message);
+    } else if (!latest.call) {
+      setSavedNotSent(true);
+    } else if (latest.call.state === 'unreadable' || !latest.call.completion) {
+      setLatestError(
+        latest.call.state === 'unreadable'
+          ? latest.call.error
+          : 'The last call has no response',
+      );
+    } else {
+      const shown: SendResult = {
+        ok: true,
+        send: latest.call.send,
+        completion: latest.call.completion,
+      };
+      quietResult.current = shown;
+      setResult(shown);
+    }
+  };
+
+  // A reload of the linked saved request's last call (an environment change, a completed delete, the database coming
+  // up). While the form's own run is going it waits for that run to end; another request's run does not stop it (code
+  // review item 2).
+  const reloadLastCall = (linkId: string, environmentAtLoad: string | null) => {
+    const run = runningRef.current;
+    if (run && belongsHere(run, linkId, originSeq.current)) {
+      reloadAfterRun.current = linkId;
+      return;
+    }
+    void loadLastCall(linkId, environmentAtLoad);
+  };
+
+  // The database came up while a saved request's area shows nothing or a load error: its last call loads (item 7;
+  // code review item 3).
+  const statusUp = status?.status === 'up';
+  useEffect(() => {
+    const link = formLinkRef.current;
+    // While the form's own Send or Replay runs the area is empty for that run, not for want of a last call: its
+    // response lands instead (F8 item 3).
+    const run = runningRef.current;
+    const ownRun =
+      run !== null &&
+      link !== null &&
+      belongsHere(run, link.id, originSeq.current);
+    if (
+      statusUp &&
+      link &&
+      !ownRun &&
+      !resultRef.current &&
+      !savedNotSentRef.current
+    ) {
+      reloadLastCall(link.id, currentEnvironment.current);
+    }
+    // Only a change of the status starts it; the rest is read from refs when it does.
+  }, [statusUp]);
+
+  // The selected environment changed — a choice, or a fallback when the chosen one was deleted (code review item 9):
+  // a saved request's area shows its last call under it, also after a Send (item 3; author: "Whenever B is linked").
+  // followDetected's move after a full-URL send does not reload: it marks the id it moves to.
+  const autoMove = useRef<string | null | undefined>(undefined);
+  const environmentSeen = useRef(environmentId);
+  useEffect(() => {
+    if (environmentSeen.current === environmentId) return;
+    environmentSeen.current = environmentId;
+    if (autoMove.current !== undefined && autoMove.current === environmentId) {
+      autoMove.current = undefined;
+      return;
+    }
+    autoMove.current = undefined;
+    const link = formLinkRef.current;
+    if (link) reloadLastCall(link.id, environmentId);
+    // Only a change of the environment starts it.
+  }, [environmentId]);
 
   // Saved requests (slice 5). The latest open decides what the form holds, whichever answer arrives last (T2.10).
   const openSaved = async (id: string) => {
@@ -706,6 +903,8 @@ export function App() {
     setOrigin(null);
     setDetected(null);
     setForm({ ...savedRequest.request });
+    // The ref too, at once: a run that lands before the next render reads it (code review item 1).
+    formLinkRef.current = { id: savedRequest.id, name: savedRequest.name };
     setFormLink({ id: savedRequest.id, name: savedRequest.name });
     // The form and the baseline come from the same saved request, so an opened request shows nothing unsaved (Q4).
     setBaseline({
@@ -728,50 +927,11 @@ export function App() {
     setFormCurl(null);
     showRequest();
     // saved-last-response: the response area shows the newest call sent from this saved request under the environment
-    // selected now, or "Not sent yet". A Send still in flight from the form before does not land under it (author: "Keep
-    // B's last call"): it is recorded in History as always.
-    originSeq.current += 1;
-    setResult(null);
-    setPickedFor(null);
-    setResultFrom(null);
-    endSavedShow();
-    const identity = formIdentity.current;
-    const runsAtOpen = runCount.current;
-    const environmentAtOpen = currentEnvironment.current;
-    let latest: GetCallResult;
-    try {
-      latest = await pigeon.getLatestCall({
-        savedRequestId: savedRequest.id,
-        ...(environmentAtOpen === null
-          ? {}
-          : { environmentId: environmentAtOpen }),
-      });
-    } catch (error) {
-      latest = { ok: false, message: errorText(error) };
-    }
-    // Typing in the form keeps the answer; a replaced form or a Send or Replay started since does not (T2.10).
-    if (identity !== formIdentity.current || runsAtOpen !== runCount.current) {
-      return;
-    }
-    if (!latest.ok) {
-      setLatestError(latest.message);
-    } else if (!latest.call) {
-      setSavedNotSent(true);
-    } else if (latest.call.state === 'unreadable' || !latest.call.completion) {
-      setLatestError(
-        latest.call.state === 'unreadable'
-          ? latest.call.error
-          : 'The last call has no response',
-      );
-    } else {
-      const shown: SendResult = {
-        ok: true,
-        send: latest.call.send,
-        completion: latest.call.completion,
-      };
-      quietResult.current = shown;
-      setResult(shown);
-    }
+    // selected now, or "Not sent yet". A Send or Replay still running for another request does not land under it
+    // (author: "Keep B's last call"); one running for this saved request does (belongsHere; saved-last-response-fixes,
+    // item 1). The bump ends an unlinked run's claim on the form.
+    bumpOrigin();
+    await loadLastCall(savedRequest.id, currentEnvironment.current);
   };
   // One save at a time: Save and Save as new are unavailable while one is in flight (second code review, 1).
   const [saving, setSaving] = useState(false);
@@ -803,7 +963,22 @@ export function App() {
     }
     setSavedError(null);
     if (identity === formIdentity.current) {
+      // Save as new links the form to another saved request: the last response loaded for the original goes
+      // (saved-last-response-fixes, item 5).
+      if (formLinkRef.current?.id !== done.id) {
+        endSavedShow();
+        dropLoaded();
+      }
+      // A run of the original no longer belongs here: it is named, not landed (belongsHere; code review item 4).
+      const relinked =
+        formLinkRef.current !== null && formLinkRef.current.id !== done.id;
+      // Save as new replaces what the form is: a run of the original is named, not landed (item 4).
+      if (relinked) bumpOrigin();
+      formLinkRef.current = { id: done.id, name: done.name };
       setFormLink({ id: done.id, name: done.name });
+      // Save as new from a saved request: the new one's area shows its own last call, "Not sent yet" (F6 item 5). A
+      // first save of an unlinked form keeps the response it just got.
+      if (relinked) reloadLastCall(done.id, currentEnvironment.current);
       // A form that is now linked is no longer an unlinked copy: the banner, the chip, the template notice and "Not sent
       // yet" go (code review of request-header-bar, 1; author: "Save ends the copy display").
       // A response held back while the copy showed "Not sent yet" is not this saved request's either: it goes too
@@ -834,10 +1009,14 @@ export function App() {
   const newForm = () => {
     setView('workspace');
     formIdentity.current += 1;
+    // A running Send or Replay of the form before is not this form's (F6 item 2).
+    bumpOrigin();
     endSavedShow();
+    dropLoaded();
     setOrigin(null);
     setDetected(null);
     changeForm(EMPTY_FORM);
+    formLinkRef.current = null;
     setFormLink(null);
     setBaseline(null);
     setFormFolderId(null);
@@ -874,7 +1053,10 @@ export function App() {
         current && !listed.has(current.id) ? null : current,
       );
       // The baseline goes with the link it was taken for (plan, phase 2; review F1).
-      if (link && !listed.has(link.id)) setBaseline(null);
+      if (link && !listed.has(link.id)) {
+        formLinkRef.current = null;
+        setBaseline(null);
+      }
     }
   };
   const createFolder = async (name: string): Promise<boolean> => {
@@ -900,7 +1082,11 @@ export function App() {
     // The form no longer edits a saved request that is gone.
     if (done.ok) {
       setFormLink((current) => (current?.id === id ? null : current));
-      if (formLinkRef.current?.id === id) setBaseline(null);
+      if (formLinkRef.current?.id === id) {
+        // The ref at once, as every other link change does (F6 item 4).
+        formLinkRef.current = null;
+        setBaseline(null);
+      }
     }
     await refreshSaved();
   };
@@ -1134,6 +1320,18 @@ export function App() {
           ]);
           return;
         }
+        // The shown call is gone for good: the area shows the linked saved request's last call again, or nothing
+        // (saved-last-response-fixes, item 10). Read now, not at the click: another request may be open by then.
+        const shown = resultRef.current;
+        if (shown?.ok && shown.send._id === sendId) {
+          const link = formLinkRef.current;
+          if (link) {
+            reloadLastCall(link.id, currentEnvironment.current);
+          } else {
+            setResult(null);
+            setPickedFor(null);
+          }
+        }
         await refreshHistory();
         setDataVersion((v) => v + 1);
         unhold(sendId);
@@ -1358,6 +1556,9 @@ export function App() {
     if (sentFrom === formIdentity.current) {
       setDetected(detected);
     }
+    // Only the form that sent marks the move as not a choice: under another form opened meanwhile, the move reloads
+    // that form's last call (third code review, F6 item 1).
+    if (sentFrom === formIdentity.current) autoMove.current = detected;
     chooseEnvironment(detected);
   };
 
@@ -1673,6 +1874,10 @@ export function App() {
                       return sent;
                     },
                     { form: formIdentity.current },
+                    {
+                      savedRequestId: formLink?.id ?? null,
+                      label: `${form.method} ${requestKeyOf(form.method, requestOf(form).url).path}`,
+                    },
                   )
                 }
                 onCancel={() => inFlightId && pigeon.cancel(inFlightId)}
@@ -1691,7 +1896,14 @@ export function App() {
               <CurlView testId="form-curl" outcome={formCurl} />
             </div>
             <SystemNotice status={status} />
-            {inFlight && !notSent && runOrigin.current === originSeq.current ? (
+            {running &&
+            !belongsHere(running, formLink?.id ?? null, originEpoch) ? (
+              <OtherSendNotice label={running.label} />
+            ) : null}
+            {inFlight &&
+            !notSent &&
+            running &&
+            belongsHere(running, formLink?.id ?? null, originEpoch) ? (
               <InFlightNotice
                 recorded={shownHistory.some((c) => c.state === 'in-flight')}
               />
@@ -1820,7 +2032,11 @@ export function App() {
                           clientRequestId,
                           sendId: opened.send._id,
                         }),
-                      { replay: ++originSeq.current },
+                      { replay: bumpOrigin() },
+                      {
+                        savedRequestId: opened.send.savedRequestId ?? null,
+                        label: `${opened.send.request.method} ${requestKeyOf(opened.send.request.method as Method, opened.send.request.url).path}`,
+                      },
                     );
                   }}
                   onEdit={() =>
@@ -1982,6 +2198,21 @@ function SystemNotice({ status }: { status: StatusView | null }) {
     );
   }
   return null;
+}
+
+// A Send or Replay still running for another form: one runs at a time, so Send waits and Cancel stops it
+// (saved-last-response-fixes, item 2; author: "Say what is running").
+function OtherSendNotice({ label }: { label: string }) {
+  return (
+    <StateNotice
+      tone="info"
+      icon={Hourglass}
+      lead={`${label} is still sending`}
+      testId="other-send"
+    >
+      Cancel stops it; Send is available when it ends.
+    </StateNotice>
+  );
 }
 
 // Screen 03, "Request in flight": how long the send has waited, and that History already holds it.

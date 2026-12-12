@@ -1,7 +1,7 @@
 ---
 produced-by: lz-lessons
-updated: 2026-12-12
-standing-rules: 9
+updated: 2026-12-13
+standing-rules: 10
 ---
 
 # Lessons
@@ -183,6 +183,24 @@ demand and binds nothing.
 - **Promoted:** 2026-12-09.
 - **Check:** each red run in `progress.md` that changed code by replacement is preceded by a count of the mutated text
   (for example `grep -c`), or the ledger says how the mutation was confirmed.
+
+### Restore every stubbed operation in a finally, after its held answers have settled
+
+- **Rule:** In an e2e scenario, each `stubOperation` is restored in a `finally` of the scenario that made it, after
+  any answer it holds has been released and `settle(page)` has run. A stub that holds requests (a gate) releases the
+  gate first.
+- **Because:** A stub outlives its scenario unless restored: later scenarios in the file get its answers. A stub
+  restored while one of its answers is still pending leaves that answer without a route; it fails with "Route is
+  already handled" and the scenario reports the harness error in place of its assertion, so a red run reads as red
+  for the wrong reason.
+- **Incidents:** environment-pill (2026-12-09: a `setActiveEnvironment` stub in `environments.spec.ts` was never
+  restored; every later choice in the file was answered "ok" and not stored; observation log entry of that date),
+  saved-last-response-fixes (2026-12-12: scenario (r) restored a send stub while its request was held; the late
+  answer failed with "Route is already handled", so the pre-fix red run and a guard red run failed on the harness,
+  not the behaviour). Different mechanisms: a stub never restored, and a stub restored too early.
+- **Promoted:** 2026-12-13, from the 2026-12-09 entry's candidate check, on the second incident.
+- **Check:** In new or changed scenarios, every `stubOperation(...)` has a `restore()` in a `finally`, preceded by the
+  release of any gate it waits on and by `settle(page)` (directly or through a helper that does both).
 
 ## Observation log
 
@@ -508,7 +526,9 @@ operation and never restored it. Every later choice in the file was answered "ok
 the stored choice until `environment-pill` added one, which failed only under `--repeat-each`. Related to the
 `call-record` entry above (a stub answering with its own ids), but a different mechanism: that stub was wrong for
 its own scenario, this one leaked into others. Two findings, not one rule yet. A candidate check for this one: every
-`stubOperation` is restored (after `settle`) before its scenario ends.
+`stubOperation` is restored (after `settle`) before its scenario ends. Promoted 2026-12-13 to the standing rule
+"Restore every stubbed operation in a finally, after its held answers have settled" (second incident:
+saved-last-response-fixes).
 Source: `context/archive/environment-pill/raw/progress.md`, Phase 2.
 
 ### 2026-12-12 — A viewport check passed with its guard removed because nothing scrolled
@@ -521,3 +541,12 @@ were needed): a viewport fixture too small to produce the out-of-view condition.
 standing rule "Show each test red with the behaviour it protects removed" caught both, so a separate rule would
 restate it. If a third incident is not caught by a red run, promote a rule that sizes the fixture to the failure.
 Source: `context/archive/saved-last-response/raw/progress.md`, Phase 2 red runs.
+
+### 2026-12-13 — A failing repeat run could not be diagnosed because its output was filtered
+
+`saved-last-response-fixes` Phase 4: the first `--repeat-each=3` run of `e2e/saved-last-response.spec.ts` reported 3
+`toContainText` failures. The command piped the runner's output through `grep` for pass/fail lines, so which scenario
+failed, and why, was lost; 165 later scenario runs passed and the failure stayed unexplained (accepted by the author).
+From Phase 5 on, repeat runs wrote the full output to a file first. One incident. A candidate check: repeat and
+full-suite runs recorded in `progress.md` keep the runner's full output in a file the entry names.
+Source: `context/archive/saved-last-response-fixes/raw/progress.md`, Phase 4 verification.

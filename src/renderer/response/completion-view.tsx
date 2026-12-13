@@ -68,6 +68,7 @@ export function CompletionView({
         <p data-testid="response-error">
           {completion.error.code}: {completion.error.message} ({duration})
         </p>
+        <RedirectList redirects={completion.redirects} />
         {request && layout === 'tabs' ? (
           <>
             {/* One section, so a disclosure rather than a lone tab (code review 1). */}
@@ -101,6 +102,7 @@ export function CompletionView({
   if (layout === 'stacked') {
     return (
       <div className="response stacked">
+        <RedirectList redirects={completion.redirects} />
         <p className="label">Headers · {headers.length}</p>
         <HeaderTable testId="response-headers" headers={headers} />
         <div className="label-row">
@@ -147,6 +149,7 @@ export function CompletionView({
         ) : null}
       </div>
       {strip}
+      <RedirectList redirects={completion.redirects} />
       <div className="tab-row">
         <div role="tablist" aria-label="Response" className="tabs">
           <button
@@ -211,5 +214,32 @@ export function CompletionView({
         </div>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * The redirects a call followed before its response (follow-redirects): for each, the status that led on and the
+ * request sent next. Nothing when none were followed.
+ */
+function RedirectList({
+  redirects,
+}: {
+  redirects: CompletionDoc['redirects'];
+}) {
+  if (!redirects || redirects.length === 0) return null;
+  return (
+    <ol
+      className="redirects"
+      data-testid="redirects"
+      aria-label="Redirects followed"
+    >
+      {redirects.map((hop, i) => (
+        <li key={i}>
+          <span className="status-pill">{hop.status}</span> {hop.method}{' '}
+          {hop.url}
+          {hop.sentBody ? ' · body sent again' : ''}
+        </li>
+      ))}
+    </ol>
   );
 }

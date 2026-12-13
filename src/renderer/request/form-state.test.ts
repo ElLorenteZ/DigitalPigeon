@@ -136,6 +136,22 @@ describe('changedParts', () => {
     expect(changedParts(baseline, { ...unchanged, ...change })).toEqual([part]);
   });
 
+  // follow-redirects: the switch is part of what Save stores; absent reads as on.
+  it('names redirects when the switch changed, and not for absent against on', () => {
+    expect(
+      changedParts(baseline, {
+        ...unchanged,
+        request: { ...saved, followRedirects: false },
+      }),
+    ).toEqual(['redirects']);
+    expect(
+      changedParts(baseline, {
+        ...unchanged,
+        request: { ...saved, followRedirects: true },
+      }),
+    ).toEqual([]);
+  });
+
   it('names several parts in the order the bar reads', () => {
     expect(
       changedParts(baseline, {

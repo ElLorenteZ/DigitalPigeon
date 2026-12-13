@@ -17,6 +17,8 @@ export interface WireInput {
   queryRows: [string, string][];
   headerRows: [string, string][];
   body?: BodyInput;
+  /** Not part of the wire request: whether a send follows redirects (follow-redirects). Absent means on. */
+  followRedirects?: boolean;
 }
 
 /** What the form holds. The record holds only the bytes this becomes. */

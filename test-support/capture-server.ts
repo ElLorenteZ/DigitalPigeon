@@ -27,6 +27,13 @@ export interface CaptureServer {
   requests: CapturedRequest[];
   /** Sets the response served to every following request. Defaults to 200 with an empty body. */
   respondWith: (response: CaptureResponse) => void;
+  /**
+   * Answers each following request by its method and URL (path and query), e.g. a chain of redirects
+   * (follow-redirects). `respondWith` goes back to one answer for all.
+   */
+  respondBy: (
+    answer: (request: { method: string; url: string }) => CaptureResponse,
+  ) => void;
   bytesReceived: () => number;
   close: () => Promise<void>;
 }
@@ -34,6 +41,9 @@ export interface CaptureServer {
 export async function startCaptureServer(): Promise<CaptureServer> {
   const requests: CapturedRequest[] = [];
   let response: CaptureResponse = { status: 200 };
+  let answerBy:
+    | ((request: { method: string; url: string }) => CaptureResponse)
+    | null = null;
 
   let bytesReceived = 0;
 
@@ -56,8 +66,11 @@ export async function startCaptureServer(): Promise<CaptureServer> {
     req.on('end', () => {
       ended = true;
       record(true);
-      res.writeHead(response.status, response.headers);
-      res.end(response.body);
+      const answer = answerBy
+        ? answerBy({ method: req.method ?? '', url: req.url ?? '' })
+        : response;
+      res.writeHead(answer.status, answer.headers);
+      res.end(answer.body);
     });
     // A client that aborts mid-body never reaches 'end'; record what arrived.
     req.on('error', () => {});
@@ -79,7 +92,11 @@ export async function startCaptureServer(): Promise<CaptureServer> {
     url: `http://127.0.0.1:${port}`,
     requests,
     respondWith: (next) => {
+      answerBy = null;
       response = next;
+    },
+    respondBy: (answer) => {
+      answerBy = answer;
     },
     bytesReceived: () => bytesReceived,
     close: () =>

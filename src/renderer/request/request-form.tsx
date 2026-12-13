@@ -86,6 +86,17 @@ export function RequestForm({
           hidden={tab !== 'body'}
           onChange={(next) => onChange({ ...form, body: next })}
         />
+        {/* follow-redirects: on unless switched off; saved with the request. */}
+        <label className="follow-redirects">
+          <input
+            type="checkbox"
+            checked={form.followRedirects ?? true}
+            onChange={(e) =>
+              onChange({ ...form, followRedirects: e.target.checked })
+            }
+          />
+          Follow redirects
+        </label>
       </div>
       <div
         role="tabpanel"

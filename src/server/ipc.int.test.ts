@@ -396,3 +396,84 @@ test('getLatestCall refuses input that is not a saved request id, and says when 
     await local.get(channels.getLatestCall)?.(null, { savedRequestId: 'a' }),
   ).toEqual({ ok: false, message: 'Database not running' });
 });
+
+// saved-request-drafts, phase 1: a draft through the operations, returned beside the saved request; the open setting.
+test('a saved request draft is kept, returned with the saved request, and removed; the open request is kept', async () => {
+  const saved = (await call(channels.saveSavedRequest, {
+    name: 'Drafted',
+    request: { method: 'GET', url: '/drafted', queryRows: [], headerRows: [] },
+  })) as unknown as { ok: true; id: string };
+  const opened = async () =>
+    (
+      (await call(channels.getSavedRequest, saved.id)) as unknown as {
+        savedRequest: { name: string; draft: unknown };
+      }
+    ).savedRequest;
+  expect((await opened()).draft).toBeNull();
+
+  const draft = {
+    name: 'Drafted, edited',
+    request: {
+      method: 'POST',
+      url: '/drafted?x=1',
+      queryRows: [],
+      headerRows: [['X-A', '1']],
+      body: { type: 'text', text: 'edited' },
+    },
+    folderId: null,
+  };
+  expect(
+    await call(channels.saveSavedRequestDraft, { id: saved.id, ...draft }),
+  ).toEqual({ ok: true });
+  expect(await opened()).toMatchObject({ name: 'Drafted', draft });
+
+  expect(await call(channels.deleteSavedRequestDraft, saved.id)).toEqual({
+    ok: true,
+  });
+  expect((await opened()).draft).toBeNull();
+
+  expect(
+    await call(channels.saveSavedRequestDraft, { id: 'no-such', ...draft }),
+  ).toEqual({ ok: false, message: 'That saved request no longer exists' });
+  for (const bad of [
+    undefined,
+    { id: saved.id },
+    { id: '', ...draft },
+    { id: saved.id, ...draft, extra: 1 },
+  ]) {
+    expect(await call(channels.saveSavedRequestDraft, bad)).toMatchObject({
+      ok: false,
+    });
+  }
+
+  expect(await call(channels.setOpenSavedRequest, saved.id)).toEqual({
+    ok: true,
+  });
+  expect(await call(channels.getOpenSavedRequest)).toEqual({
+    ok: true,
+    id: saved.id,
+  });
+  expect(await call(channels.setOpenSavedRequest, null)).toEqual({ ok: true });
+  expect(await call(channels.getOpenSavedRequest)).toEqual({
+    ok: true,
+    id: null,
+  });
+  expect(await call(channels.setOpenSavedRequest, '')).toMatchObject({
+    ok: false,
+  });
+});
+
+// saved-request-drafts, code review: a draft that cannot be read does not stop its saved request from opening.
+test('a saved request opens without its draft when the draft cannot be read', async () => {
+  const saved = (await call(channels.saveSavedRequest, {
+    name: 'Broken draft',
+    request: { method: 'GET', url: '/broken', queryRows: [], headerRows: [] },
+  })) as unknown as { ok: true; id: string };
+  await testDb.db
+    .collection('savedRequestDrafts')
+    .insertOne({ _id: saved.id as never, schemaVersion: 99 });
+  expect(await call(channels.getSavedRequest, saved.id)).toMatchObject({
+    ok: true,
+    savedRequest: { name: 'Broken draft', draft: null },
+  });
+});

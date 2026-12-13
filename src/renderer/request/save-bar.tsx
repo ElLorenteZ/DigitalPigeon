@@ -8,6 +8,7 @@ import {
   Folder,
   Inbox,
   Save,
+  Undo2,
   Unlink,
 } from 'lucide-react';
 import type { SavedRequestFolder } from '../../shared/ipc-contract';
@@ -27,6 +28,7 @@ export function SaveBar({
   onSave,
   onSaveAsNew,
   onNew,
+  onDiscard,
 }: {
   name: string;
   link: { id: string; name: string } | null;
@@ -44,6 +46,8 @@ export function SaveBar({
   onSave: () => void;
   onSaveAsNew: () => void;
   onNew: () => void;
+  /** Drops the unsaved edits and their draft: the form shows the stored request (saved-request-drafts). */
+  onDiscard: () => void;
 }) {
   const FolderIcon = folderId === null ? Inbox : Folder;
   return (
@@ -107,6 +111,19 @@ export function SaveBar({
               Unsaved changes · {unsaved.join(', ')}
             </span>
           </span>
+        ) : null}
+        {link && unsaved.length > 0 ? (
+          // Icon only: the bar keeps Save in view in a narrow window (request-header.spec.ts).
+          <button
+            type="button"
+            className="quiet icon-button"
+            aria-label="Discard changes"
+            title="Discard changes"
+            onClick={onDiscard}
+            disabled={saving}
+          >
+            <Undo2 aria-hidden="true" size={13} />
+          </button>
         ) : null}
         <span className="saved-spacer" />
         <button type="button" className="quiet icon-button" onClick={onNew}>

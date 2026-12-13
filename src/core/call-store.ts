@@ -508,11 +508,23 @@ export function createCallStore(db: Db) {
       // Every document that can refer to a body file: calls, and saved requests' text bodies and file parts (code
       // review of delete-with-undo, 1).
       const savedRequests = db.collection('savedRequests');
+      const drafts = db.collection('savedRequestDrafts');
+      // A draft whose saved request is gone (a write that raced a delete) goes first, so its body files are not
+      // counted as referenced (saved-request-drafts, code review).
+      // Older than the cutoff only: a request created while the sweep runs keeps the draft written for it (second code
+      // review).
+      await drafts.deleteMany({
+        _id: { $nin: await savedRequests.distinct('_id') },
+        updatedAt: { $lt: cutoff },
+      });
       const referenced = [
         ...(await sends.distinct('request.body.fileId')),
         ...(await completions.distinct('response.body.fileId')),
         ...(await savedRequests.distinct('request.body.text.fileId')),
         ...(await savedRequests.distinct('request.body.parts.bytes.fileId')),
+        // Drafts of saved requests store bodies the same way (saved-request-drafts).
+        ...(await drafts.distinct('request.body.text.fileId')),
+        ...(await drafts.distinct('request.body.parts.bytes.fileId')),
       ].filter((id): id is string => typeof id === 'string');
       const fileDocs = db.collection('bodies.files');
       const orphans = await fileDocs

@@ -359,6 +359,14 @@ test.describe('the parts editor', () => {
       .filter({ has: testApp.window.getByRole('button', { name }) });
     await expect(entry).toHaveCount(1);
 
+    // The read starts in another form with as many parts: since saved-request-drafts, an edit of the saved request itself
+    // would be kept as its draft and come back when it is reopened.
+    await button('New').click();
+    await window.getByLabel('URL').fill(`${capture.url}/same-count-other`);
+    await startMultipart();
+    await showRequestTab(testApp.window, 'Body');
+    await button('Add text part').click();
+    await window.getByLabel('Part name 1').fill('other');
     await window
       .getByRole('group', { name: 'Part kind 1' })
       .getByRole('button', { name: 'File', exact: true })

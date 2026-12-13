@@ -31,6 +31,8 @@ afterAll(async () => {
 beforeEach(async () => {
   await testDb.db.collection('savedRequests').deleteMany({});
   await testDb.db.collection('savedRequestFolders').deleteMany({});
+  await testDb.db.collection('savedRequestDrafts').deleteMany({});
+  await testDb.db.collection('settings').deleteMany({});
 });
 
 const store = () => createSavedRequestStore(testDb.db);
@@ -784,5 +786,126 @@ describe('folders under concurrent changes', () => {
     expect(map.get(inA.id)).toEqual({ id: a.id, name: 'a' });
     expect(map.get(inB.id) ?? null).toBeNull();
     expect(map.get(loose.id) ?? null).toBeNull();
+  });
+});
+
+// saved-request-drafts, phase 1: one draft of unsaved edits per saved request, its body stored as a saved request's
+// is; Save over the request, deleting it and deleting its folder remove the draft. The open saved request is a setting.
+describe('drafts', () => {
+  const draftOf = (name: string, body?: BodyInput) => ({
+    name,
+    request: { ...form(body), url: '/orders?draft=1' },
+  });
+
+  test('a draft is saved and read back, with its folder choice; a later save replaces it', async () => {
+    const s = store();
+    const folder = await s.createFolder('Drafted');
+    const { id } = await s.create({ name: 'Original', request: form() });
+    expect(await s.getDraft(id)).toBeNull();
+
+    expect(
+      await s.saveDraft(id, { ...draftOf(' Edited '), folderId: folder.id }),
+    ).toBe(true);
+    expect(await s.getDraft(id)).toEqual({
+      ...draftOf(' Edited '),
+      folderId: folder.id,
+    });
+    await s.saveDraft(id, draftOf('Edited again'));
+    expect(await s.getDraft(id)).toEqual(draftOf('Edited again'));
+    // The saved request itself is unchanged.
+    expect((await s.get(id))?.name).toBe('Original');
+  });
+
+  test('a draft body over 1 MiB is stored as a file and reads back', async () => {
+    const s = store();
+    const { id } = await s.create({ name: 'Big', request: form() });
+    const big = 'd'.repeat(MIB + 5);
+    await s.saveDraft(id, draftOf('Big', { type: 'text', text: big }));
+    const draft = await s.getDraft(id);
+    const body = draft?.request.body;
+    expect(digest(body?.type === 'text' ? body.text : '')).toEqual(digest(big));
+  });
+
+  test("a draft's stored body is removed when the draft is rewritten or deleted (second code review)", async () => {
+    const s = store();
+    const files = () => testDb.db.collection('bodies.files').countDocuments();
+    const { id } = await s.create({ name: 'Big edits', request: form() });
+    const before = await files();
+    await s.saveDraft(
+      id,
+      draftOf('one', { type: 'text', text: 'a'.repeat(MIB + 1) }),
+    );
+    await s.saveDraft(
+      id,
+      draftOf('two', { type: 'text', text: 'b'.repeat(MIB + 1) }),
+    );
+    expect(await files()).toBe(before + 1);
+    await s.deleteDraft(id);
+    expect(await files()).toBe(before);
+    await s.saveDraft(
+      id,
+      draftOf('three', { type: 'text', text: 'c'.repeat(MIB + 1) }),
+    );
+    await s.update(id, { name: 'Big edits', request: form() });
+    expect(await files()).toBe(before);
+  });
+
+  test('a draft for an unknown saved request is refused, and nothing is stored', async () => {
+    expect(await store().saveDraft('no-such', draftOf('X'))).toBe(false);
+    expect(
+      await testDb.db.collection('savedRequestDrafts').countDocuments(),
+    ).toBe(0);
+  });
+
+  test('deleteDraft, Save over the request, deleting it and deleting its folder remove the draft', async () => {
+    const s = store();
+    const folder = await s.createFolder('Gone with drafts');
+    const ids = await Promise.all(
+      ['one', 'two', 'three', 'four'].map(
+        async (name) =>
+          (
+            await s.create({
+              name,
+              request: form(),
+              ...(name === 'four' ? { folderId: folder.id } : {}),
+            })
+          ).id,
+      ),
+    );
+    for (const id of ids) await s.saveDraft(id, draftOf('draft'));
+    const [one, two, three, four] = ids as [string, string, string, string];
+
+    await s.deleteDraft(one);
+    await s.update(two, { name: 'two saved', request: form() });
+    await s.delete(three);
+    await s.deleteFolder(folder.id);
+
+    for (const id of ids) expect(await s.getDraft(id)).toBeNull();
+    expect(
+      await testDb.db.collection('savedRequestDrafts').countDocuments(),
+    ).toBe(0);
+    void four;
+  });
+
+  test('a draft whose folder was deleted reads back without a folder choice (code review)', async () => {
+    const s = store();
+    const folder = await s.createFolder('Chosen then gone');
+    const { id } = await s.create({ name: 'Stays', request: form() });
+    await s.saveDraft(id, { ...draftOf('Stays'), folderId: folder.id });
+    await s.deleteFolder(folder.id);
+    expect(await s.getDraft(id)).toEqual(draftOf('Stays'));
+  });
+
+  test('the open saved request is kept, and reads as none once it is deleted', async () => {
+    const s = store();
+    const { id } = await s.create({ name: 'Open me', request: form() });
+    expect(await s.getOpen()).toBeNull();
+    await s.setOpen(id);
+    expect(await s.getOpen()).toBe(id);
+    await s.setOpen(null);
+    expect(await s.getOpen()).toBeNull();
+    await s.setOpen(id);
+    await s.delete(id);
+    expect(await s.getOpen()).toBeNull();
   });
 });

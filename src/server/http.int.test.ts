@@ -313,6 +313,23 @@ describe('operations over HTTP', () => {
         saved.id,
       ),
       [channels.saveSavedRequest]: saved,
+      [channels.saveSavedRequestDraft]: await call(
+        channels.saveSavedRequestDraft,
+        {
+          id: saved.id,
+          name: 'draft',
+          request: { method: 'GET', url: '/d', queryRows: [], headerRows: [] },
+        },
+      ),
+      [channels.setOpenSavedRequest]: await call(
+        channels.setOpenSavedRequest,
+        saved.id,
+      ),
+      [channels.getOpenSavedRequest]: await call(channels.getOpenSavedRequest),
+      [channels.deleteSavedRequestDraft]: await call(
+        channels.deleteSavedRequestDraft,
+        saved.id,
+      ),
       [channels.deleteSavedRequest]: await call(
         channels.deleteSavedRequest,
         saved.id,
@@ -411,6 +428,11 @@ describe('operations over HTTP', () => {
       configPath: '',
     });
     expect(answers[channels.getCall]).toMatchObject({ ok: true });
+    expect(answers[channels.saveSavedRequestDraft]).toEqual({ ok: true });
+    expect(answers[channels.getOpenSavedRequest]).toEqual({
+      ok: true,
+      id: saved.id,
+    });
     expect(answers[channels.getLatestCall]).toMatchObject({ ok: true });
     expect(answers[channels.replay]).toMatchObject({ ok: true });
     expect(answers[channels.listCalls]).toMatchObject({ ok: true });

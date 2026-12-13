@@ -67,6 +67,10 @@ import {
   FolderNameSchema,
   RenameSavedRequestFolderInputSchema,
   SaveSavedRequestInputSchema,
+  SaveSavedRequestDraftInputSchema,
+  GetOpenSavedRequestResultSchema,
+  type GetOpenSavedRequestResult,
+  OpenSavedRequestSchema,
   type SaveSavedRequestResult,
   SaveSavedRequestResultSchema,
   DescribeBodyInputSchema,
@@ -439,6 +443,18 @@ export function registerIpc({ ipcMain, db, dbStatus }: IpcDeps): void {
     };
   const withEnvironments = withStore(createEnvironmentStore);
   const withSaved = withStore(createSavedRequestStore);
+  // An open answers with the saved request and its draft together (saved-request-drafts): one round trip.
+  const withDraft = async (
+    store: ReturnType<typeof createSavedRequestStore>,
+    id: string,
+  ) => {
+    const savedRequest = await store.get(id);
+    if (!savedRequest) return null;
+    // A draft that cannot be read (a bad document, a missing body file) does not stop the request from opening (code
+    // review): it opens as stored.
+    const draft = await store.getDraft(id).catch(() => null);
+    return { ...savedRequest, draft };
+  };
 
   ipcMain.handle(
     channels.listEnvironments,
@@ -518,7 +534,7 @@ export function registerIpc({ ipcMain, db, dbStatus }: IpcDeps): void {
       return withSaved(async (store) =>
         GetSavedRequestResultSchema.parse({
           ok: true,
-          savedRequest: await store.get(id.data),
+          savedRequest: await withDraft(store, id.data),
         }),
       );
     },
@@ -581,6 +597,58 @@ export function registerIpc({ ipcMain, db, dbStatus }: IpcDeps): void {
       // Deleting a folder that is already gone leaves what was asked for: no such folder (as deleteSavedRequest).
       return withSaved(async (store) => {
         await store.deleteFolder(id.data);
+        return { ok: true };
+      });
+    },
+  );
+
+  // saved-request-drafts: a saved request's unsaved edits, and the saved request open in the form.
+  ipcMain.handle(
+    channels.saveSavedRequestDraft,
+    async (_event, raw: unknown): Promise<MutationResult> => {
+      const input = SaveSavedRequestDraftInputSchema.safeParse(raw);
+      if (!input.success) {
+        return { ok: false, message: z.prettifyError(input.error) };
+      }
+      const { id, ...draft } = input.data;
+      return withSaved(async (store) =>
+        (await store.saveDraft(id, draft))
+          ? { ok: true }
+          : { ok: false, message: 'That saved request no longer exists' },
+      );
+    },
+  );
+
+  ipcMain.handle(
+    channels.deleteSavedRequestDraft,
+    async (_event, raw: unknown): Promise<MutationResult> => {
+      const id = IdSchema.safeParse(raw);
+      if (!id.success) return { ok: false, message: z.prettifyError(id.error) };
+      return withSaved(async (store) => {
+        await store.deleteDraft(id.data);
+        return { ok: true };
+      });
+    },
+  );
+
+  ipcMain.handle(
+    channels.getOpenSavedRequest,
+    async (): Promise<GetOpenSavedRequestResult> =>
+      withSaved(async (store) =>
+        GetOpenSavedRequestResultSchema.parse({
+          ok: true,
+          id: await store.getOpen(),
+        }),
+      ),
+  );
+
+  ipcMain.handle(
+    channels.setOpenSavedRequest,
+    async (_event, raw: unknown): Promise<MutationResult> => {
+      const id = OpenSavedRequestSchema.safeParse(raw ?? null);
+      if (!id.success) return { ok: false, message: z.prettifyError(id.error) };
+      return withSaved(async (store) => {
+        await store.setOpen(id.data);
         return { ok: true };
       });
     },

@@ -839,6 +839,43 @@ describe('sweepOrphanBodies', () => {
   });
 
   // Code review of delete-with-undo, 1: saved requests keep large bodies in the same bucket.
+  test('drops drafts of saved requests that are gone, and their body files (saved-request-drafts, code review)', async () => {
+    const store = createCallStore(testDb.db);
+    const savedStore = createSavedRequestStore(testDb.db);
+    const { id } = await savedStore.create({
+      name: 'gone with its draft',
+      request: {
+        method: 'GET',
+        url: 'http://a.test/',
+        queryRows: [],
+        headerRows: [],
+      },
+    });
+    await savedStore.saveDraft(id, {
+      name: 'draft',
+      request: {
+        method: 'POST',
+        url: 'http://a.test/',
+        queryRows: [],
+        headerRows: [],
+        body: { type: 'text', text: 'z'.repeat(1024 * 1024 + 40) },
+      },
+    });
+    // A delete that raced the draft write: the request is gone, the draft is not.
+    await testDb.db.collection('savedRequests').deleteOne({ _id: id as never });
+    const files = () => testDb.db.collection('bodies.files').countDocuments();
+    const before = await files();
+
+    await store.sweepOrphanBodies(new Date(Date.now() + 1000));
+
+    expect(
+      await testDb.db
+        .collection('savedRequestDrafts')
+        .countDocuments({ _id: id as never }),
+    ).toBe(0);
+    expect(await files()).toBe(before - 1);
+  });
+
   test("keeps a saved request's stored text body and file part", async () => {
     const store = createCallStore(testDb.db);
     const savedStore = createSavedRequestStore(testDb.db);
@@ -875,8 +912,25 @@ describe('sweepOrphanBodies', () => {
       },
     });
 
+    // A draft's stored body is referenced too (saved-request-drafts).
+    const bigDraft = 'y'.repeat(1024 * 1024 + 30);
+    await savedStore.saveDraft(textId, {
+      name: 'big text',
+      request: {
+        method: 'POST',
+        url: 'http://a.test/',
+        queryRows: [],
+        headerRows: [],
+        body: { type: 'text', text: bigDraft },
+      },
+    });
+
     await store.sweepOrphanBodies(new Date(Date.now() + 1000));
 
+    expect((await savedStore.getDraft(textId))?.request.body).toEqual({
+      type: 'text',
+      text: bigDraft,
+    });
     const text = await savedStore.get(textId);
     expect(text?.request.body).toEqual({ type: 'text', text: big });
     const parts = await savedStore.get(partsId);

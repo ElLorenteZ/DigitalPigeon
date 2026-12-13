@@ -37,6 +37,10 @@ export const channels = {
   getSavedRequest: 'pigeon:get-saved-request',
   saveSavedRequest: 'pigeon:save-saved-request',
   deleteSavedRequest: 'pigeon:delete-saved-request',
+  saveSavedRequestDraft: 'pigeon:save-saved-request-draft',
+  deleteSavedRequestDraft: 'pigeon:delete-saved-request-draft',
+  getOpenSavedRequest: 'pigeon:get-open-saved-request',
+  setOpenSavedRequest: 'pigeon:set-open-saved-request',
   createSavedRequestFolder: 'pigeon:create-saved-request-folder',
   renameSavedRequestFolder: 'pigeon:rename-saved-request-folder',
   deleteSavedRequestFolder: 'pigeon:delete-saved-request-folder',
@@ -259,6 +263,35 @@ export type ListSavedRequestsResult = z.infer<
   typeof ListSavedRequestsResultSchema
 >;
 
+/**
+ * Unsaved edits of a saved request (saved-request-drafts): the name as typed, the request as Save sends it, and the
+ * folder only when the select was changed (`null`: no folder).
+ */
+export const SavedRequestDraftSchema = z.strictObject({
+  name: z.string(),
+  request: RequestFormSchema,
+  folderId: z.string().min(1).nullable().optional(),
+});
+export type SavedRequestDraft = z.infer<typeof SavedRequestDraftSchema>;
+
+export const SaveSavedRequestDraftInputSchema = z.strictObject({
+  id: z.string().min(1),
+  ...SavedRequestDraftSchema.shape,
+});
+export type SaveSavedRequestDraftInput = z.infer<
+  typeof SaveSavedRequestDraftInputSchema
+>;
+
+/** The saved request open in the form, reopened after a reload (saved-request-drafts). */
+export const OpenSavedRequestSchema = z.string().min(1).nullable();
+export const GetOpenSavedRequestResultSchema = z.discriminatedUnion('ok', [
+  z.strictObject({ ok: z.literal(true), id: OpenSavedRequestSchema }),
+  z.strictObject({ ok: z.literal(false), message: z.string() }),
+]);
+export type GetOpenSavedRequestResult = z.infer<
+  typeof GetOpenSavedRequestResultSchema
+>;
+
 export const GetSavedRequestResultSchema = z.discriminatedUnion('ok', [
   z.strictObject({
     ok: z.literal(true),
@@ -269,6 +302,8 @@ export const GetSavedRequestResultSchema = z.discriminatedUnion('ok', [
         request: RequestFormSchema,
         /** Its folder now, `null` for none (code review CR1). */
         folderId: z.string().min(1).nullable(),
+        /** Unsaved edits kept from an earlier visit, or null (saved-request-drafts). */
+        draft: SavedRequestDraftSchema.nullable(),
       })
       .nullable(),
   }),
@@ -630,6 +665,13 @@ export interface PigeonApi {
     input: SaveSavedRequestInput,
   ) => Promise<SaveSavedRequestResult>;
   deleteSavedRequest: (id: string) => Promise<MutationResult>;
+  /** Keeps unsaved edits of a saved request (saved-request-drafts). */
+  saveSavedRequestDraft: (
+    input: SaveSavedRequestDraftInput,
+  ) => Promise<MutationResult>;
+  deleteSavedRequestDraft: (id: string) => Promise<MutationResult>;
+  getOpenSavedRequest: () => Promise<GetOpenSavedRequestResult>;
+  setOpenSavedRequest: (id: string | null) => Promise<MutationResult>;
   createSavedRequestFolder: (name: string) => Promise<MutationResult>;
   renameSavedRequestFolder: (
     input: RenameSavedRequestFolderInput,

@@ -371,6 +371,100 @@ export function App() {
   // The saved request as opened or last saved, for "Unsaved changes" (request-header-bar, phase 2). Set with the
   // link and cleared wherever the link is: a form that edits no saved request has nothing to be unsaved against.
   const [baseline, setBaseline] = useState<Baseline | null>(null);
+  // What the save bar calls unsaved: the form against what was opened or saved, as Save stores it (requestOf).
+  const unsavedParts =
+    formLink && baseline
+      ? changedParts(baseline, {
+          name: savedName,
+          folderId: formFolderId,
+          folderChosen,
+          request: requestOf(form),
+        })
+      : [];
+
+  // saved-request-drafts: the unsaved edits of the linked saved request are kept by the server, written a moment after
+  // the last change and removed when nothing is unsaved. Writes go one after another (`draftWrites`), so Save waits for
+  // one still on its way and a late write cannot bring a saved draft back; leaving the form writes a pending one first.
+  const draftWrites = useRef<Promise<void>>(Promise.resolve());
+  const draftTimer = useRef<number | null>(null);
+  const draftPending = useRef<(() => Promise<void>) | null>(null);
+  // The saved requests this tab knows to have a draft on the server: only those are deleted when nothing is unsaved.
+  const draftKept = useRef<Set<string>>(new Set());
+  const queueDraft = (write: () => Promise<void>) => {
+    draftWrites.current = draftWrites.current
+      .then(write)
+      .catch(() => undefined);
+    return draftWrites.current;
+  };
+  const flushDraft = () => {
+    if (draftTimer.current !== null) {
+      window.clearTimeout(draftTimer.current);
+      draftTimer.current = null;
+    }
+    const pending = draftPending.current;
+    draftPending.current = null;
+    return pending ? queueDraft(pending) : draftWrites.current;
+  };
+  // Which saved request is open goes through the same chain, so its writes reach the server in order (code review).
+  const recordOpen = (id: string | null) =>
+    void queueDraft(() => pigeon.setOpenSavedRequest(id).then(() => undefined));
+  const dropPendingDraft = () => {
+    if (draftTimer.current !== null) {
+      window.clearTimeout(draftTimer.current);
+      draftTimer.current = null;
+    }
+    draftPending.current = null;
+  };
+  const unsavedKey = unsavedParts.join(',');
+  useEffect(() => {
+    if (!formLink || !baseline) return;
+    const id = formLink.id;
+    let write: (() => Promise<void>) | null = null;
+    if (unsavedParts.length > 0) {
+      const draft = {
+        id,
+        name: savedName,
+        request: requestOf(form),
+        ...(folderChosen ? { folderId: formFolderId } : {}),
+      };
+      // Known as kept from the moment the write is scheduled: a Discard or a typed-back value while it is on its way
+      // then deletes it after it lands (code review).
+      draftKept.current.add(id);
+      write = async () => {
+        await pigeon.saveSavedRequestDraft(draft);
+      };
+    } else if (draftKept.current.has(id)) {
+      write = async () => {
+        const done = await pigeon.deleteSavedRequestDraft(id);
+        if (done.ok) draftKept.current.delete(id);
+      };
+    }
+    dropPendingDraft();
+    if (!write) return;
+    draftPending.current = write;
+    draftTimer.current = window.setTimeout(() => void flushDraft(), 400);
+    // Keyed on what the draft holds; the helpers read refs.
+  }, [
+    form,
+    savedName,
+    formFolderId,
+    folderChosen,
+    formLink,
+    baseline,
+    unsavedKey,
+  ]);
+  // Discard: the form shows the stored request again; with nothing unsaved, the effect above deletes the draft.
+  const discardDraft = () => {
+    if (!formLink || !baseline) return;
+    // A slower open or Edit still on its way does not replace the discarded form (second code review).
+    endPendingEdit();
+    dropPendingDraft();
+    formIdentity.current += 1;
+    setForm({ ...baseline.request } as Form);
+    setSavedName(baseline.name);
+    setFormFolderId(baseline.folderId);
+    setFolderChosen(false);
+  };
 
   // Whether the list is current: a call's saved request is called deleted only when a loaded list lacks it (#4).
   const [savedListLoaded, setSavedListLoaded] = useState(false);
@@ -639,6 +733,7 @@ export function App() {
     state: Opened['state'],
   ) => {
     const { request } = send;
+    flushDraft();
     latestSavedOpen.current += 1;
     const thisEdit = ++latestEdit.current;
     let storedBody: Uint8Array | undefined;
@@ -677,6 +772,7 @@ export function App() {
     // The banner names the call; the response area shows "Not sent yet" until a response belongs to the copy
     // (screen 10). A send still in flight from the form before keeps its own origin, so it does not fill it.
     setOrigin(callOrigin(send, completion, state, bumpOrigin()));
+    recordOpen(null);
     endSavedShow();
     setDetected(null);
     setResult(null);
@@ -696,6 +792,7 @@ export function App() {
   // The latest open or form change wins, as for saved requests (T2.10; code review of openapi-import, 3).
   const openTemplate = async (id: string) => {
     endPendingEdit();
+    flushDraft();
     const thisOpen = ++latestSavedOpen.current;
     const got = await pigeon.getTemplate(id).catch(
       (error: unknown): GetTemplateResult => ({
@@ -716,6 +813,7 @@ export function App() {
     bumpOrigin();
     endSavedShow();
     dropLoaded();
+    recordOpen(null);
     // The notice names the template's source, from the list the sidebar shows (A3); the template's name otherwise.
     const listed = templateSources
       .flatMap((source) => source.templates.map((t) => ({ source, t })))
@@ -877,10 +975,38 @@ export function App() {
     // Only a change of the environment starts it.
   }, [environmentId]);
 
+  // saved-request-drafts, phase 3: once the database is first up, the saved request that was open before a reload opens
+  // again, with its draft, unless the form was replaced in the meantime (a click made before the answer wins).
+  const reopened = useRef(false);
+  useEffect(() => {
+    if (!statusUp || reopened.current) return;
+    reopened.current = true;
+    void pigeon
+      .getOpenSavedRequest()
+      .then((got) => {
+        // Nothing happened in the form since the page loaded: not replaced (formIdentity) and not typed in or opened
+        // into (latestSavedOpen, which a change, an open and a send bump). A click or typing before this answer wins.
+        if (
+          got.ok &&
+          got.id &&
+          formIdentity.current === 0 &&
+          latestSavedOpen.current === 0
+        ) {
+          void openSaved(got.id);
+        }
+      })
+      .catch(() => undefined);
+    // Only the first time the status is up.
+  }, [statusUp]);
+
   // Saved requests (slice 5). The latest open decides what the form holds, whichever answer arrives last (T2.10).
   const openSaved = async (id: string) => {
     endPendingEdit();
+    // The edits of the request on screen are kept before another opens, and read back if it is the same one
+    // (saved-request-drafts).
     const thisOpen = ++latestSavedOpen.current;
+    await flushDraft();
+    if (thisOpen !== latestSavedOpen.current) return;
     let got: Awaited<ReturnType<typeof pigeon.getSavedRequest>>;
     try {
       got = await pigeon.getSavedRequest(id);
@@ -902,7 +1028,11 @@ export function App() {
     leaveCopy();
     setOrigin(null);
     setDetected(null);
-    setForm({ ...savedRequest.request });
+    // Unsaved edits kept from an earlier visit come back; the baseline stays the stored request, so "Unsaved changes"
+    // names what they change (saved-request-drafts).
+    const { draft } = savedRequest;
+    if (draft) draftKept.current.add(savedRequest.id);
+    setForm({ ...(draft?.request ?? savedRequest.request) } as Form);
     // The ref too, at once: a run that lands before the next render reads it (code review item 1).
     formLinkRef.current = { id: savedRequest.id, name: savedRequest.name };
     setFormLink({ id: savedRequest.id, name: savedRequest.name });
@@ -913,19 +1043,26 @@ export function App() {
       // Compared as Save stores it, as the form side is (third code review, nit 3).
       request: requestOf(savedRequest.request),
     });
-    setFormFolderId(savedRequest.folderId);
-    setFolderChosen(false);
+    const draftFolder = draft?.folderId;
+    setFormFolderId(
+      draftFolder === undefined ? savedRequest.folderId : draftFolder,
+    );
+    setFolderChosen(draftFolder !== undefined);
     // A folder made elsewhere since the list was loaded has no option yet: load it, so the select shows it (second code
     // review, 8).
+    // The draft's chosen folder too (second code review).
     if (
-      savedRequest.folderId !== null &&
-      !folders.some((f) => f.id === savedRequest.folderId)
+      [savedRequest.folderId, draftFolder ?? null].some(
+        (folderId) =>
+          folderId !== null && !folders.some((f) => f.id === folderId),
+      )
     ) {
       void refreshSaved();
     }
-    setSavedName(savedRequest.name);
+    setSavedName(draft?.name ?? savedRequest.name);
     setFormCurl(null);
     showRequest();
+    recordOpen(savedRequest.id);
     // saved-last-response: the response area shows the newest call sent from this saved request under the environment
     // selected now, or "Not sent yet". A Send or Replay still running for another request does not land under it
     // (author: "Keep B's last call"); one running for this saved request does (belongsHere; saved-last-response-fixes,
@@ -935,14 +1072,24 @@ export function App() {
   };
   // One save at a time: Save and Save as new are unavailable while one is in flight (second code review, 1).
   const [saving, setSaving] = useState(false);
+  const savingNow = useRef(false);
   const saveForm = async (asNew: boolean) => {
+    // A draft write still on its way lands before the save, so it cannot bring the draft back after it
+    // (saved-request-drafts, scenario (e)). Save over removes the draft on the server.
+    // One save at a time, from the first click: the wait for the draft chain below must not let a second click through
+    // (code review).
+    if (savingNow.current) return;
+    savingNow.current = true;
+    setSaving(true);
+    // What is saved, and the form it was saved from, as they are at the click (code review).
+    const original = formLink?.id;
     const identity = formIdentity.current;
     const choice = folderChoices.current;
     const submittedName = savedName;
     const submittedRequest = requestOf(form);
     // A new saved request is filed where the select says; an existing one only when the select was changed (CR1).
     const sendsFolder = !formLink || asNew || folderChosen;
-    setSaving(true);
+    await flushDraft();
     const done = await pigeon
       .saveSavedRequest({
         ...(formLink && !asNew ? { id: formLink.id } : {}),
@@ -954,7 +1101,10 @@ export function App() {
         ok: false as const,
         message: errorText(error),
       }))
-      .finally(() => setSaving(false));
+      .finally(() => {
+        savingNow.current = false;
+        setSaving(false);
+      });
     if (!done.ok) {
       setSavedError(done.message);
       // The chosen folder may be gone: reloading drops it from the select (plan revision 2).
@@ -962,6 +1112,14 @@ export function App() {
       return;
     }
     setSavedError(null);
+    // Save as new: the edits went into the new saved request, so the original's draft goes too, whatever the form shows
+    // by now (saved-request-drafts, second code review).
+    if (original !== undefined && original !== done.id) {
+      draftKept.current.delete(original);
+      void queueDraft(() =>
+        pigeon.deleteSavedRequestDraft(original).then(() => undefined),
+      );
+    }
     if (identity === formIdentity.current) {
       // Save as new links the form to another saved request: the last response loaded for the original goes
       // (saved-last-response-fixes, item 5).
@@ -976,6 +1134,8 @@ export function App() {
       if (relinked) bumpOrigin();
       formLinkRef.current = { id: done.id, name: done.name };
       setFormLink({ id: done.id, name: done.name });
+      // The form is this saved request now: a reload opens it again (saved-request-drafts).
+      recordOpen(done.id);
       // Save as new from a saved request: the new one's area shows its own last call, "Not sent yet" (F6 item 5). A
       // first save of an unlinked form keeps the response it just got.
       if (relinked) reloadLastCall(done.id, currentEnvironment.current);
@@ -1007,6 +1167,8 @@ export function App() {
     await refreshSaved();
   };
   const newForm = () => {
+    flushDraft();
+    recordOpen(null);
     setView('workspace');
     formIdentity.current += 1;
     // A running Send or Replay of the form before is not this form's (F6 item 2).
@@ -1818,17 +1980,7 @@ export function App() {
                 link={formLink}
                 folders={folders}
                 folderId={formFolderId}
-                unsaved={
-                  formLink && baseline
-                    ? changedParts(baseline, {
-                        name: savedName,
-                        folderId: formFolderId,
-                        folderChosen,
-                        // Compared as Save stores it: nameless rows and unpicked files are not saved (requestOf).
-                        request: requestOf(form),
-                      })
-                    : []
-                }
+                unsaved={unsavedParts}
                 onFolder={(id) => {
                   folderChoices.current += 1;
                   setFormFolderId(id);
@@ -1840,6 +1992,7 @@ export function App() {
                 onSave={() => void saveForm(false)}
                 onSaveAsNew={() => void saveForm(true)}
                 onNew={newForm}
+                onDiscard={discardDraft}
               />
               <RequestForm
                 form={form}

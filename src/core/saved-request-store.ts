@@ -21,6 +21,16 @@ export interface SavedRequest {
   folderId: string | null;
 }
 
+/**
+ * Unsaved edits of a saved request (saved-request-drafts): the name as typed, the request in the shape Save sends, and
+ * the folder only when the select was changed (`null`: no folder).
+ */
+export interface SavedRequestDraft {
+  name: string;
+  request: WireInput;
+  folderId?: string | null;
+}
+
 export interface SavedRequestListing {
   id: string;
   name: string;
@@ -93,6 +103,23 @@ const SavedRequestDocSchema = z.strictObject({
 });
 type SavedRequestDoc = z.infer<typeof SavedRequestDocSchema>;
 
+const DraftDocSchema = z.strictObject({
+  /** The saved request's id: one draft per saved request. */
+  _id: z.string().min(1),
+  schemaVersion: z.literal(1),
+  name: z.string(),
+  request: SavedRequestDocSchema.shape.request,
+  folderId: z.string().min(1).nullable().optional(),
+  updatedAt: z.date(),
+});
+type DraftDoc = z.infer<typeof DraftDocSchema>;
+
+const OpenSettingSchema = z.strictObject({
+  _id: z.literal('open-saved-request'),
+  savedRequestId: z.string().min(1).nullable(),
+});
+type OpenSetting = z.infer<typeof OpenSettingSchema>;
+
 const checkedName = (name: string) => {
   const trimmed = name.trim();
   if (trimmed === '') {
@@ -143,6 +170,8 @@ export function createSavedRequestStore(
 ) {
   const saved = db.collection<SavedRequestDoc>('savedRequests');
   const folders = db.collection<FolderDoc>('savedRequestFolders');
+  const drafts = db.collection<DraftDoc>('savedRequestDrafts');
+  const settings = db.collection<OpenSetting>('settings');
   // Folder names are unique ignoring case (author, 2026-11-30). The index makes that hold when two creates or renames
   // run at once (code review CR3); strength 2 ignores case and keeps accents.
   const ensureNameIndex = () => {
@@ -316,6 +345,37 @@ export function createSavedRequestStore(
     ...(body ? { body: await storedBody(body) } : {}),
   });
 
+  // The body files a stored draft refers to (a text body or file parts over the inline limit).
+  const draftFiles = (doc: DraftDoc | null): string[] => {
+    const body = doc?.request.body;
+    if (!body) return [];
+    if (body.type === 'multipart') {
+      return body.parts.flatMap((part) =>
+        part.kind === 'file' && 'fileId' in part.bytes
+          ? [part.bytes.fileId]
+          : [],
+      );
+    }
+    return 'text' in body &&
+      typeof body.text === 'object' &&
+      'fileId' in body.text
+      ? [body.text.fileId]
+      : [];
+  };
+  const removeFiles = async (fileIds: string[]) => {
+    for (const fileId of fileIds)
+      await bodies.remove(fileId).catch(() => undefined);
+  };
+  // Deletes a draft and its body files: each write stores the body anew, so a rewritten or dropped draft's files go
+  // with it (saved-request-drafts, second code review).
+  const dropDraft = async (id: string) => {
+    const old = await drafts.findOne({ _id: id });
+    await drafts.deleteOne({ _id: id });
+    await removeFiles(
+      draftFiles(old ? (DraftDocSchema.safeParse(old).data ?? null) : null),
+    );
+  };
+
   return {
     /** By name; entries sharing a name keep the order of their URL. */
     list: async (): Promise<SavedRequestListing[]> =>
@@ -384,7 +444,21 @@ export function createSavedRequestStore(
       if (!(await folderExists(id))) {
         return { deleted: false, savedRequests: 0 };
       }
+      const filed = (
+        await saved.find({ folderId: id }, { projection: { _id: 1 } }).toArray()
+      ).map((doc) => doc._id);
       const { deletedCount } = await saved.deleteMany({ folderId: id });
+      // The drafts of the requests that went (saved-request-drafts). A request moved out between the two reads keeps
+      // its draft.
+      const gone: string[] = [];
+      for (const requestId of filed) {
+        if (
+          !(await saved.findOne({ _id: requestId }, { projection: { _id: 1 } }))
+        ) {
+          gone.push(requestId);
+        }
+      }
+      for (const requestId of gone) await dropDraft(requestId);
       await hooks.afterFolderRequestsDeleted?.();
       const removed = await folders.deleteOne({ _id: id });
       // A request filed into this folder after the requests were deleted was not in the count the confirmation showed:
@@ -486,6 +560,8 @@ export function createSavedRequestStore(
           ...(folderId === null ? { $unset: { folderId: true as const } } : {}),
         },
       );
+      // What was unsaved is saved now: its draft goes (saved-request-drafts).
+      if (matchedCount === 1) await dropDraft(id);
       // A folder deleted after the check above leaves the request in no folder; the edit is kept and reported (S2).
       return matchedCount === 1 ? { id, name } : null;
     },
@@ -494,7 +570,79 @@ export function createSavedRequestStore(
     exists: async (id: string): Promise<boolean> =>
       (await saved.findOne({ _id: id }, { projection: { _id: 1 } })) !== null,
 
-    delete: async (id: string): Promise<boolean> =>
-      (await saved.deleteOne({ _id: id })).deletedCount === 1,
+    delete: async (id: string): Promise<boolean> => {
+      const { deletedCount } = await saved.deleteOne({ _id: id });
+      await dropDraft(id);
+      return deletedCount === 1;
+    },
+
+    /** False when the saved request does not exist; nothing is stored then. Its body is stored as Save stores one. */
+    saveDraft: async (
+      id: string,
+      draft: SavedRequestDraft,
+    ): Promise<boolean> => {
+      if (!(await saved.findOne({ _id: id }, { projection: { _id: 1 } }))) {
+        return false;
+      }
+      const doc = DraftDocSchema.parse({
+        _id: id,
+        schemaVersion: 1,
+        name: draft.name,
+        request: await storedRequest(draft.request),
+        ...(draft.folderId === undefined ? {} : { folderId: draft.folderId }),
+        updatedAt: new Date(),
+      });
+      const old = await drafts.findOne({ _id: id });
+      await drafts.replaceOne({ _id: id }, doc, { upsert: true });
+      const kept = new Set(draftFiles(doc));
+      await removeFiles(
+        draftFiles(
+          old ? (DraftDocSchema.safeParse(old).data ?? null) : null,
+        ).filter((fileId) => !kept.has(fileId)),
+      );
+      return true;
+    },
+
+    getDraft: async (id: string): Promise<SavedRequestDraft | null> => {
+      const raw = await drafts.findOne({ _id: id }, { promoteBuffers: true });
+      if (!raw) return null;
+      const doc = DraftDocSchema.parse(raw);
+      const { body, ...request } = doc.request;
+      return {
+        name: doc.name,
+        request: {
+          ...request,
+          ...(body ? { body: await loadedBody(body) } : {}),
+        },
+        // A folder deleted since the draft was written is no choice any more: the select shows the request's own
+        // folder, as get() does for a missing one (code review).
+        ...(doc.folderId === undefined ||
+        (doc.folderId !== null && !(await folderExists(doc.folderId)))
+          ? {}
+          : { folderId: doc.folderId }),
+      };
+    },
+
+    deleteDraft: async (id: string): Promise<void> => {
+      await dropDraft(id);
+    },
+
+    /** The saved request open in the form, reopened after a reload; null when none, or when it was deleted. */
+    getOpen: async (): Promise<string | null> => {
+      const raw = await settings.findOne({ _id: 'open-saved-request' });
+      const id = raw ? OpenSettingSchema.parse(raw).savedRequestId : null;
+      if (id === null) return null;
+      return (await saved.findOne({ _id: id }, { projection: { _id: 1 } }))
+        ? id
+        : null;
+    },
+
+    setOpen: async (id: string | null): Promise<void> => {
+      await settings.updateOne(
+        { _id: 'open-saved-request' },
+        { $set: { savedRequestId: id } },
+        { upsert: true },
+      );
+    },
   };
 }

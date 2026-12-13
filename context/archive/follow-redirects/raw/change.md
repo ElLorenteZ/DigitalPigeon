@@ -1,11 +1,11 @@
 ---
 change_id: follow-redirects
 title: Follow HTTP redirects, with a per-request switch, recorded as one call with its hops
-status: new
+status: closed
 ticket: null
 created: 2026-12-13
 updated: 2026-12-13
-closed: null
+closed: 2026-12-13
 produced-by: lz-change
 ---
 
@@ -37,3 +37,5 @@ and the request actually sent), shown in the call view; Replay sends the origina
 ## Notes
 
 - Today undici's `request` does not follow redirects (`src/core/send.ts:157`): a 3xx is recorded as the response.
+- Outcome (2026-12-13): shipped in PR #36 (merge `742a533`). Redirects followed with hops recorded; switch per
+  request; `/code-review` fixes in Phase 4; Copy as curl without `-L` accepted.

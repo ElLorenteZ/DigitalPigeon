@@ -1,11 +1,11 @@
 ---
 change_id: saved-request-drafts
 title: Keep unsaved edits of each saved request across switching and reloads
-status: new
+status: closed
 ticket: null
 created: 2026-12-13
 updated: 2026-12-13
-closed: null
+closed: 2026-12-13
 produced-by: lz-change
 ---
 
@@ -35,3 +35,5 @@ draft goes when the request is saved or the draft is discarded.
 ## Notes
 
 - "saved template" read as saved request (the Saved sidebar), as in `saved-last-response`.
+- Outcome (2026-12-13): shipped in PR #35 (merge `4735390`). Drafts per saved request, reopen after reload; two
+  `/code-review` passes fixed (Phases 4–5); 400 ms reload gap and reopen-after-view-change accepted.

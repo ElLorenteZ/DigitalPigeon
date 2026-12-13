@@ -79,7 +79,8 @@ export type Part =
   | 'URL'
   | 'query'
   | 'headers'
-  | 'body';
+  | 'body'
+  | 'redirects';
 
 const sameRows = (a: readonly Row[], b: readonly Row[]) =>
   a.length === b.length &&
@@ -142,6 +143,8 @@ export function changedParts(baseline: Baseline, current: Current): Part[] {
     ['query', !sameRows(a.queryRows, b.queryRows)],
     ['headers', !sameRows(a.headerRows, b.headerRows)],
     ['body', !sameBody(a.body, b.body)],
+    // follow-redirects: absent reads as on.
+    ['redirects', (a.followRedirects ?? true) !== (b.followRedirects ?? true)],
   ];
   return changed.filter(([, differs]) => differs).map(([part]) => part);
 }

@@ -35,6 +35,8 @@ const sendBase = {
   environment: EnvironmentSnapshotSchema.optional(),
   /** The saved request the form came from, if any (slice 5). */
   savedRequestId: z.string().min(1).optional(),
+  /** Present only when redirects were not followed; absent means they were (follow-redirects). */
+  followRedirects: z.literal(false).optional(),
 };
 const requestBase = {
   method: z.string().min(1),
@@ -58,12 +60,29 @@ export const SendSummarySchema = z.strictObject({
   request: z.strictObject(requestBase),
 });
 
+/**
+ * One redirect followed (follow-redirects): the request sent next, as written on the wire but without its bytes, and
+ * the status and headers of the response that led to it. The 3xx bodies are not stored.
+ */
+export const RedirectHopSchema = z.strictObject({
+  method: z.string().min(1),
+  url: z.string().min(1),
+  headers: HeaderListSchema,
+  /** Whether the hop sent the body again (307, 308). */
+  sentBody: z.boolean(),
+  status: z.number().int(),
+  responseHeaders: HeaderListSchema,
+});
+export type RedirectHop = z.infer<typeof RedirectHopSchema>;
+
 const completionBase = {
   _id: z.string().min(1),
   schemaVersion: z.literal(1),
   sendId: z.string().min(1),
   completedAt: z.date(),
   durationMs: z.number().nonnegative(),
+  /** The redirects followed before the response (or error) recorded, in order; absent when none. */
+  redirects: z.array(RedirectHopSchema).optional(),
 };
 
 const CompletionErrorSchema = z.strictObject({

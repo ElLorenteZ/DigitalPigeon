@@ -783,7 +783,12 @@ export function App() {
     setFormFolderId(null);
     setFolderChosen(false);
     setSavedName('');
-    setForm({ ...loaded, method: loaded.method as Method });
+    // follow-redirects: Edit keeps the call's switch.
+    setForm({
+      ...loaded,
+      method: loaded.method as Method,
+      ...(send.followRedirects === false ? { followRedirects: false } : {}),
+    });
     setFormCurl(null);
     showRequest();
   };

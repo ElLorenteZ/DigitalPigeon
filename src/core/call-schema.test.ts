@@ -240,3 +240,44 @@ describe('a send with an environment and a saved request', () => {
     ).toBe(false);
   });
 });
+
+// follow-redirects: a send records the switch only when it is off; a completion lists the hops followed. Documents
+// written before either field parse as before (T2.2).
+describe('redirects in the record', () => {
+  const hop = {
+    method: 'GET',
+    url: 'http://127.0.0.1:8080/next',
+    headers: [['host', '127.0.0.1:8080']],
+    sentBody: false,
+    status: 302,
+    responseHeaders: [['location', '/next']],
+  };
+
+  test('a send with the switch off, and a completion with its hops, parse', () => {
+    expect(
+      SendDocSchema.parse({ ...sendFixture, followRedirects: false }),
+    ).toMatchObject({ followRedirects: false });
+    expect(
+      CompletionDocSchema.parse({ ...responseCompletion, redirects: [hop] }),
+    ).toMatchObject({ redirects: [hop] });
+    expect(
+      CompletionSummarySchema.parse({
+        ...responseCompletion,
+        response: { status: 200, headers: [] },
+        redirects: [hop],
+      }),
+    ).toMatchObject({ redirects: [hop] });
+  });
+
+  test('documents without the fields parse as before, and the switch is never stored as on', () => {
+    expect(SendDocSchema.parse(sendFixture)).not.toHaveProperty(
+      'followRedirects',
+    );
+    expect(CompletionDocSchema.parse(responseCompletion)).not.toHaveProperty(
+      'redirects',
+    );
+    expect(() =>
+      SendDocSchema.parse({ ...sendFixture, followRedirects: true }),
+    ).toThrow();
+  });
+});

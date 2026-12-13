@@ -99,6 +99,8 @@ export const RequestFormSchema = z.strictObject({
   queryRows: RowsSchema,
   headerRows: RowsSchema,
   body: BodyInputSchema.optional(),
+  /** Whether redirects are followed; absent means on (follow-redirects). */
+  followRedirects: z.boolean().optional(),
 });
 export type RequestForm = z.infer<typeof RequestFormSchema>;
 

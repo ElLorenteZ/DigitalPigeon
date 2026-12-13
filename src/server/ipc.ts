@@ -273,8 +273,13 @@ export function registerIpc({ ipcMain, db, dbStatus }: IpcDeps): void {
     async (_event, raw: unknown): Promise<SendResult> => {
       const parsed = SendInputSchema.safeParse(raw);
       if (!parsed.success) return invalidInput(parsed.error);
-      const { clientRequestId, environmentId, savedRequestId, ...input } =
-        parsed.data;
+      const {
+        clientRequestId,
+        environmentId,
+        savedRequestId,
+        followRedirects,
+        ...input
+      } = parsed.data;
       return recorded(clientRequestId, async (database, options) => {
         // Loaded by the id the select showed, from the store: never a baseUrl from the renderer (plan revision 2, B1).
         // A saved request deleted since the form opened it is not linked: the call records what happened (review R2).
@@ -298,6 +303,7 @@ export function registerIpc({ ipcMain, db, dbStatus }: IpcDeps): void {
           ...options,
           ...(environment ? { environment } : {}),
           ...(linked ? { savedRequestId } : {}),
+          ...(followRedirects === false ? { followRedirects } : {}),
         });
       });
     },

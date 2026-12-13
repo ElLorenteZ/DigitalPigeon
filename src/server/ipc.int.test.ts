@@ -477,3 +477,51 @@ test('a saved request opens without its draft when the draft cannot be read', as
     savedRequest: { name: 'Broken draft', draft: null },
   });
 });
+
+// follow-redirects, phase 2: the switch travels through the send operation and is kept by a saved request.
+test('the send operation follows redirects unless the form switched them off; a saved request keeps the switch', async () => {
+  capture.respondBy(({ url }) =>
+    url === '/hop'
+      ? { status: 302, headers: { location: '/landed' } }
+      : { status: 200 },
+  );
+  const form = {
+    method: 'GET',
+    url: `${capture.url}/hop`,
+    queryRows: [],
+    headerRows: [],
+  };
+  const followed = (await call(channels.send, {
+    clientRequestId: 'follow-on',
+    ...form,
+  })) as unknown as {
+    send: { followRedirects?: boolean };
+    completion: { response: { status: number }; redirects?: unknown[] };
+  };
+  expect(followed.completion.response.status).toBe(200);
+  expect(followed.completion.redirects).toHaveLength(1);
+  expect(followed.send).not.toHaveProperty('followRedirects');
+
+  const kept = (await call(channels.send, {
+    clientRequestId: 'follow-off',
+    ...form,
+    followRedirects: false,
+  })) as unknown as {
+    send: { followRedirects?: boolean };
+    completion: { response: { status: number } };
+  };
+  expect(kept.completion.response.status).toBe(302);
+  expect(kept.send.followRedirects).toBe(false);
+
+  const saved = (await call(channels.saveSavedRequest, {
+    name: 'No follow',
+    request: { ...form, followRedirects: false },
+  })) as unknown as { id: string };
+  expect(
+    (
+      (await call(channels.getSavedRequest, saved.id)) as unknown as {
+        savedRequest: { request: { followRedirects?: boolean } };
+      }
+    ).savedRequest.request.followRedirects,
+  ).toBe(false);
+});

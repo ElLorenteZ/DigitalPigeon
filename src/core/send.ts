@@ -14,10 +14,12 @@ import type {
   CompletionDoc,
   CompletionError,
   EnvironmentSnapshot,
+  RedirectHop,
   SendDoc,
   StoredBody,
 } from './call-schema';
 import type { createCallStore } from './call-store';
+import { nextHop } from './redirect';
 import { composeUrl } from './url';
 import { type WireInput, type WireRequest, buildWireRequest } from './wire';
 
@@ -79,10 +81,18 @@ export interface SendOptions {
   environment?: EnvironmentSnapshot;
   /** The saved request the form came from (slice 5). */
   savedRequestId?: string;
+  /** Whether redirects are followed; on unless false (follow-redirects). A replay uses the recorded switch. */
+  followRedirects?: boolean;
 }
 
-/** What a send document records beside the request: the environment used and the source saved request. */
-type Links = Pick<SendDoc, 'environment' | 'savedRequestId'>;
+/** Redirects followed at most, per send; the next 3xx is recorded as the response (follow-redirects). */
+export const MAX_REDIRECTS = 10;
+
+/** What a send document records beside the request: the environment used, the source saved request, the switch. */
+type Links = Pick<
+  SendDoc,
+  'environment' | 'savedRequestId' | 'followRedirects'
+>;
 
 export interface RecordedCall {
   send: SendDoc;
@@ -94,12 +104,13 @@ export async function sendAndRecord(
   input: WireInput,
   options: SendOptions = {},
 ): Promise<RecordedCall> {
-  const { environment, savedRequestId } = options;
+  const { environment, savedRequestId, followRedirects } = options;
   // Composed before anything is recorded: a path with no environment is refused here.
   const url = composeUrl(input.url, environment);
   const links: Links = {
     ...(environment ? { environment } : {}),
     ...(savedRequestId ? { savedRequestId } : {}),
+    ...(followRedirects === false ? { followRedirects: false as const } : {}),
   };
   return sendWireAndRecord(
     store,
@@ -153,21 +164,47 @@ async function sendWireAndRecord(
     sendId: send._id,
   };
   let completion: CompletionDoc;
+  // follow-redirects: each 3xx with a Location is followed while the switch is on, up to MAX_REDIRECTS, with the
+  // request nextHop builds; its body is drained, not stored. The completion lists the hops.
+  const follow = send.followRedirects !== false;
+  const redirects: RedirectHop[] = [];
+  const withHops = () => (redirects.length > 0 ? { redirects } : {});
+  let current: WireRequest = wire;
   try {
-    const res = await request(wire.url, {
-      method: wire.method as never,
-      headers: wire.headers.flat(),
-      body: wire.body ?? undefined,
-      signal,
-      // undici's headers timer runs during the upload, so a large body gets longer to reach the server.
-      headersTimeout:
-        headersTimeoutMs +
-        Math.floor((wire.body?.length ?? 0) / MIB) * UPLOAD_MS_PER_MIB,
-      bodyTimeout: bodyTimeoutMs,
-    });
+    let res: Awaited<ReturnType<typeof request>>;
+    for (;;) {
+      res = await request(current.url, {
+        method: current.method as never,
+        headers: current.headers.flat(),
+        body: current.body ?? undefined,
+        signal,
+        // undici's headers timer runs during the upload, so a large body gets longer to reach the server.
+        headersTimeout:
+          headersTimeoutMs +
+          Math.floor((current.body?.length ?? 0) / MIB) * UPLOAD_MS_PER_MIB,
+        bodyTimeout: bodyTimeoutMs,
+      });
+      const location = firstValue(res.headers.location);
+      const next =
+        follow && redirects.length < MAX_REDIRECTS && location !== undefined
+          ? nextHop(current, res.statusCode, location)
+          : null;
+      if (!next) break;
+      await res.body.dump();
+      redirects.push({
+        method: next.method,
+        url: next.url,
+        headers: next.headers,
+        sentBody: next.body !== null,
+        status: res.statusCode,
+        responseHeaders: headerPairs(res.headers),
+      });
+      current = next;
+    }
     const body = await storedResponseBody(res.body, store.bodies);
     completion = {
       ...base,
+      ...withHops(),
       completedAt: new Date(),
       durationMs: performance.now() - started,
       response: {
@@ -179,6 +216,7 @@ async function sendWireAndRecord(
   } catch (error) {
     completion = {
       ...base,
+      ...withHops(),
       completedAt: new Date(),
       durationMs: performance.now() - started,
       error: {
@@ -280,16 +318,22 @@ export async function replayCall(
     throw cause;
   }
   // The recorded URL is already composed, so the replay records the original's environment and link as they were.
-  const { environment, savedRequestId } = call.send;
+  // The recorded switch too: a call sent without following is replayed without following (follow-redirects).
+  const { environment, savedRequestId, followRedirects } = call.send;
   return sendWireAndRecord(
     store,
     { ...call.send.request, body: bytes },
     {
       ...(environment ? { environment } : {}),
       ...(savedRequestId ? { savedRequestId } : {}),
+      ...(followRedirects === false ? { followRedirects } : {}),
     },
     options,
   );
+}
+
+function firstValue(value: string | string[] | undefined): string | undefined {
+  return Array.isArray(value) ? value[0] : value;
 }
 
 function headerPairs(

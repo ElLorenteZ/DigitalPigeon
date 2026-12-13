@@ -96,6 +96,8 @@ const SavedRequestDocSchema = z.strictObject({
     queryRows: RowsSchema,
     headerRows: RowsSchema,
     body: SavedBodySchema.optional(),
+    /** Stored only when off (follow-redirects). */
+    followRedirects: z.literal(false).optional(),
   }),
   /** The folder it is filed in (ADR 0004). Absent: in no folder. */
   folderId: z.string().min(1).optional(),
@@ -337,12 +339,14 @@ export function createSavedRequestStore(
     queryRows,
     headerRows,
     body,
+    followRedirects,
   }: WireInput): Promise<SavedRequestDoc['request']> => ({
     method,
     url,
     queryRows,
     headerRows,
     ...(body ? { body: await storedBody(body) } : {}),
+    ...(followRedirects === false ? { followRedirects: false as const } : {}),
   });
 
   // The body files a stored draft refers to (a text body or file parts over the inline limit).

@@ -11,7 +11,7 @@ Requires Docker. Copy `.env.example` to `.env` and set `MONGO_ROOT_PASSWORD` and
 docker compose up -d
 ```
 
-This starts MongoDB and the app (`lorentez/digitalpigeon:0.0.3-alfa`, pulled from Docker Hub) on
+This starts MongoDB and the app (`lorentez/digitalpigeon:0.0.4-alfa`, pulled from Docker Hub) on
 `127.0.0.1:4380`. To run this checkout instead of the published image, add `--build`. Bookmark
 `http://127.0.0.1:4380/?token=<DP_TOKEN>`. Use `127.0.0.1`, not `localhost`: the server refuses
 any other address. Without `DP_TOKEN` the app still starts, and its login URL, with a random

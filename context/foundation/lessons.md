@@ -1,6 +1,6 @@
 ---
 produced-by: lz-lessons
-updated: 2026-12-13
+updated: 2026-12-14
 standing-rules: 10
 ---
 
@@ -169,20 +169,27 @@ demand and binds nothing.
 - **Check:** For each renderer function in the diff that predicts an action's result, its input is built by
   `requestOf` (or the action's own builder), and its test holds a case where the filtering changes the outcome.
 
-### Confirm a red run's mutation is in the file before reading its result
+### Confirm a red run ran the targeted tests against the mutated code before reading its result
 
-- **Rule:** When a red run removes or changes code by a text replacement, check that the replacement applied (count
-  the mutated text in the file) before running, and restore it after. A red run whose mutation did not apply is not
-  a result.
-- **Because:** The formatter reflows code after it is written, so a replacement copied from the source as first
-  written can match nothing. The test then runs against the unchanged code, passes, and reads as "the test cannot
-  see this mechanism".
-- **Incidents:** call-record (2026-12-09: the red run for the env chip's screen-reader base address passed; the
-  replacement targeted a line `oxfmt` had joined), saved-sidebar (2026-12-09: the red run for the folder's full count
-  passed; the replacement targeted an object `oxfmt` had split over lines). Both were redone and failed as expected.
-- **Promoted:** 2026-12-09.
+- **Rule:** Before reading a red run, confirm three things: the mutation applied (count the mutated text in the
+  file), the targeted tests ran (the runner's output names them, so a filter did not skip them) and they failed on an
+  assertion, not on a parse error or "no tests". For e2e, the build under test is rebuilt after the mutation and
+  rebuilt again after it is restored. Restore the mutation after the run. A red run that fails any of these is not a
+  result.
+- **Because:** Each check failed once and produced a false reading. The formatter reflows code after it is written,
+  so a replacement copied from the source as first written can match nothing; a `-t` filter that matches no test
+  name skips the target; a mutation that breaks the syntax fails every test for the wrong reason; and a restore of
+  the source leaves the mutated build in place for the next e2e run.
+- **Incidents:** call-record (2026-12-09: replacement targeted a line `oxfmt` had joined), saved-sidebar (2026-12-09:
+  replacement targeted an object `oxfmt` had split), saved-request-drafts (2026-12-14: reflowed replacements, a
+  mutation that broke the syntax ("no tests"), and a 3× run against the build the red script left mutated),
+  follow-redirects (2026-12-14: a `-t` filter skipped the replay tests the mutation targeted, so the run passed).
+  All were redone and failed as expected.
+- **Promoted:** 2026-12-09; widened 2026-12-14 from "the mutation is in the file" to the run as a whole, after the
+  saved-request-drafts and follow-redirects incidents.
 - **Check:** each red run in `progress.md` that changed code by replacement is preceded by a count of the mutated text
-  (for example `grep -c`), or the ledger says how the mutation was confirmed.
+  (for example `grep -c`), names the tests that ran and the assertion they failed on, and for e2e records the rebuild
+  before the run and after the restore.
 
 ### Restore every stubbed operation in a finally, after its held answers have settled
 
@@ -517,7 +524,10 @@ runs took 26, 51 and 7.1 minutes and failed 3, 4 and 1 different tests (timeouts
 running"); every failing file passed alone, and the suite passed in 2.0 minutes once the load dropped. Related to the
 `curl.int.test.ts` timeout entry above (same machine, same day): both are environment, not code. Not a rule: the
 response is to check `uptime` and rerun the failing files alone before debugging, and to record both in the ledger.
-Source: `context/archive/call-record/raw/progress.md`, "Full e2e after pass 2's fixes".
+Source: `context/archive/call-record/raw/progress.md`, "Full e2e after pass 2's fixes". Recurred 2026-12-14 in
+`saved-request-drafts` and `follow-redirects` (Spotlight, Docker Desktop; load average up to 48): a full run took
+3.3 h with 18 failures, MongoDB was reported "not running" mid-run, each failing file passed alone, and the suite
+passed in 3.4 min at normal load. Still environment, still not a rule.
 
 ### 2026-12-09 — A stub left in place changed every later scenario in its file
 
@@ -550,3 +560,10 @@ failed, and why, was lost; 165 later scenario runs passed and the failure stayed
 From Phase 5 on, repeat runs wrote the full output to a file first. One incident. A candidate check: repeat and
 full-suite runs recorded in `progress.md` keep the runner's full output in a file the entry names.
 Source: `context/archive/saved-last-response-fixes/raw/progress.md`, Phase 4 verification.
+
+### 2026-12-14 — The keyboard scenario in `environments.spec.ts` fails intermittently on `main`
+
+During `saved-request-drafts` the keyboard scenario of `e2e/environments.spec.ts` failed in some full runs and passed
+alone, and it failed the same way on unchanged `main`, so it was recorded as pre-existing and not fixed. One
+incident; cause not diagnosed. If it fails again, diagnose it with `/lz-debug` before rerunning.
+Source: `context/archive/saved-request-drafts/record.md`, section 5.

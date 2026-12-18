@@ -1,11 +1,11 @@
 ---
 change_id: html-response-preview
 title: Toggle an HTML response body between source code and an inert rendered preview
-status: planned
+status: closed
 ticket: null
 created: 2026-12-17
-updated: 2026-12-17
-closed: null
+updated: 2026-12-18
+closed: 2026-12-18
 produced-by: lz-change
 ---
 
@@ -46,3 +46,8 @@ I want to have possibility to preview html response as a code and as rendered ht
   - "No navigation … out of the view" excludes one case: a link the user deliberately Cmd+clicks or Shift+clicks in
     the preview may open in a new browser tab, as the user's own act. A plain click opens nothing, and the app tab and
     the preview never navigate.
+- 2026-12-18, closed: merged as PR #38 (`ca592ed`, merge `22e2864`). An HTML response has Code | Preview; Preview is
+  `<iframe sandbox="">` + `srcdoc` with the frame's own CSP `<meta>` and `<base target="_blank">`, paged bodies capped
+  at 16 MiB (ADR 0005). All 5 phases verified; review F1–F4 fixed, F5–F6 accepted; two code-review rounds fixed; round 3
+  nits (duplicate `response-body-error` test id, the cap note showing characters as "MiB") and non-UTF-8 decoding left
+  open, listed in the PR.

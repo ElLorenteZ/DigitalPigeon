@@ -25,7 +25,7 @@ services:
   #   tags it with the same name, which hides the published image until `docker compose pull app`.
   app:
     build: .
-    image: lorentez/digitalpigeon:0.0.4-alfa
+    image: lorentez/digitalpigeon:0.0.5-alfa
     restart: unless-stopped
     depends_on:
       - mongo

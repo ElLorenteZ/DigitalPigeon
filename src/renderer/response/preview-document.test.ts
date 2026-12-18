@@ -22,14 +22,14 @@ describe('previewDocument', () => {
   });
 
   test('a leading byte order mark is dropped, so it does not open the body before the head', () => {
-    expect(previewDocument('﻿<!DOCTYPE html><p>x</p>')).toBe(
+    expect(previewDocument('\uFEFF<!DOCTYPE html><p>x</p>')).toBe(
       `${PREFIX}<!DOCTYPE html><p>x</p>`,
     );
-    expect(previewDocument('﻿')).toBe(PREFIX);
+    expect(previewDocument('\uFEFF')).toBe(PREFIX);
   });
 
   test('a byte order mark later in the body is kept', () => {
-    expect(previewDocument('<p>a﻿b</p>')).toBe(`${PREFIX}<p>a﻿b</p>`);
+    expect(previewDocument('<p>a\uFEFFb</p>')).toBe(`${PREFIX}<p>a\uFEFFb</p>`);
   });
 });
 

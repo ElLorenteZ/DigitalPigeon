@@ -1,6 +1,6 @@
 // T2.7, T2.9: journeys with a request body and a 17 MiB response. The bytes and the storage are tested
 // below this layer; only the assembled app shows the form, the panel and Load more connecting to them.
-import { expect, test } from '@playwright/test';
+import { type Locator, expect, test } from '@playwright/test';
 import {
   type CaptureServer,
   startCaptureServer,
@@ -15,6 +15,7 @@ import {
   launchWithTestDatabase,
   showBodyView,
   showCall,
+  settle,
   showRequest,
   showRequestTab,
   showSidebarTab,
@@ -825,12 +826,191 @@ test('Preview of a paged HTML response larger than 16 MiB renders its first 16 M
   await showBodyView(panel(), 'response-body', 'Preview');
   const frame = panel().frameLocator('[data-testid="response-body-preview"]');
   await expect(frame.getByText('FIRST-MRK')).toBeVisible({ timeout: 30_000 });
-  await expect(
-    panel().getByTestId('response-body-preview-capped'),
-  ).toContainText('first 16.0 MiB');
+  await expect(panel().getByTestId('response-body-preview-capped')).toHaveText(
+    'Preview shows the first 16,777,216 characters of the page; Code shows the rest.',
+  );
   await expect(frame.getByText('FINAL-MRK')).toHaveCount(0);
   await expect(
     panel().getByTestId('response-body-preview-partial'),
   ).toHaveCount(0);
   await expect(panel().getByTestId('response-body-error')).toHaveCount(0);
+  await expect(panel().getByTestId('response-body-preview-error')).toHaveCount(
+    0,
+  );
+});
+
+// An HTML response is read in its declared charset (fix-preview-review-nits, phase 2): a byte order mark, then the
+// Content-Type charset, then a <meta> in the first 1024 bytes, then UTF-8 (src/core/charset.ts).
+const sendHtmlBytes = async (
+  path: string,
+  contentType: string,
+  bytes: Buffer,
+) => {
+  const { window } = testApp;
+  capture.respondWith({
+    status: 200,
+    headers: { 'Content-Type': contentType },
+    body: bytes,
+  });
+  await window.getByLabel('Method').selectOption('GET');
+  const unique = `/${path}-${Date.now()}`;
+  await window.getByLabel('URL').fill(`${capture.url}${unique}`);
+  await chooseBodyType(window, 'none');
+  return sendAndSeeRowFor(unique);
+};
+const previewText = (scope: Locator) =>
+  scope.frameLocator('[data-testid="response-body-preview"]').locator('body');
+
+test('an HTML response declared windows-1252 shows "é" in Code and Preview', async () => {
+  await sendHtmlBytes(
+    'charset-1252',
+    'text/html; charset=windows-1252',
+    Buffer.from('<p>caf\xe9</p>', 'latin1'),
+  );
+  const result = testApp.window.getByTestId('result');
+  await expectBodyText(result.getByTestId('response-body'), '<p>café</p>');
+  await showBodyView(result, 'response-body', 'Preview');
+  await expect(previewText(result)).toHaveText('café');
+});
+
+test('an HTML response whose charset is declared only in a <meta> is read in it', async () => {
+  const page = Buffer.concat([
+    Buffer.from('<meta charset="shift_jis"><p>'),
+    Buffer.from([0x82, 0xa0]),
+    Buffer.from('</p>'),
+  ]);
+  await sendHtmlBytes('charset-meta', 'text/html', page);
+  const result = testApp.window.getByTestId('result');
+  await expectBodyText(
+    result.getByTestId('response-body'),
+    '<meta charset="shift_jis"><p>あ</p>',
+  );
+  await showBodyView(result, 'response-body', 'Preview');
+  await expect(previewText(result)).toHaveText('あ');
+});
+
+test('an HTML response declaring a charset no decoder knows is shown as UTF-8, and says so', async () => {
+  await sendHtmlBytes(
+    'charset-bogus',
+    'text/html; charset=bogus',
+    Buffer.from('<p>zażółć</p>'),
+  );
+  const result = testApp.window.getByTestId('result');
+  await expectBodyText(result.getByTestId('response-body'), '<p>zażółć</p>');
+  await expect(result.getByTestId('response-body-charset')).toContainText(
+    '"bogus"',
+  );
+});
+
+test('an unsupported header charset is skipped for a <meta> charset, and the note names the encoding used', async () => {
+  const page = Buffer.concat([
+    Buffer.from('<meta charset="shift_jis"><p>'),
+    Buffer.from([0x82, 0xa0]),
+    Buffer.from('</p>'),
+  ]);
+  await sendHtmlBytes('charset-bogus-meta', 'text/html; charset=bogus', page);
+  const result = testApp.window.getByTestId('result');
+  await expectBodyText(
+    result.getByTestId('response-body'),
+    '<meta charset="shift_jis"><p>あ</p>',
+  );
+  await expect(result.getByTestId('response-body-charset')).toHaveText(
+    'The body declares charset "bogus", which is not supported; shown as SHIFT_JIS.',
+  );
+});
+
+test('a UTF-8 byte order mark wins over a declared windows-1252, and the byte order mark note stays', async () => {
+  await sendHtmlBytes(
+    'charset-bom',
+    'text/html; charset=windows-1252',
+    Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('<p>é</p>')]),
+  );
+  const result = testApp.window.getByTestId('result');
+  await expectBodyText(result.getByTestId('response-body'), '<p>é</p>');
+  await expect(result.getByTestId('response-body-bom')).toBeVisible();
+  await expect(result.getByTestId('response-body-charset')).toHaveCount(0);
+});
+
+test('a paged HTML response declared windows-1252 shows "é" on its first and last lines in Code', async () => {
+  // 16-byte lines, as sendPagedHtml: each 1 MiB page ends at a line end.
+  const lines = ['<p>FIRST-MRK</p>'];
+  for (let n = 1; lines.length * 16 < 2.5 * MIB; n += 1)
+    lines.push(`<p>\xe9${String(n).padStart(7, '0')}</p>`);
+  lines.push('<p>\xe9INAL-MRK</p>');
+  const body = Buffer.from(lines.join('\n'), 'latin1');
+  const row = await sendHtmlBytes(
+    'charset-paged',
+    'text/html; charset=windows-1252',
+    body,
+  );
+  await row.getByRole('button').first().click();
+  const code = panel().getByTestId('response-body');
+  const loadMore = panel().getByRole('button', { name: 'Load more' });
+  for (let read = MIB; read < body.length; read += MIB) {
+    await expect(code).toHaveAttribute('data-loaded-chars', String(read));
+    await loadMore.click();
+  }
+  await expect(loadMore).toHaveCount(0);
+  await expect
+    .poll(async () => (await bodyLines(code))[1])
+    .toBe('<p>é0000001</p>');
+  expect(await bodyEdge(testApp.window, code, 'end')).toBe('<p>éINAL-MRK</p>');
+});
+
+// A body's target="_self" link navigates the preview frame; the frame is re-mounted with the body when it loads
+// anything it did not start (fix-preview-review-nits, phase 3; spike-self-navigation.md). The request still goes out.
+const SELF_PAGE =
+  '<p>SELF-BODY</p><a id="self" target="_self" href="/nav-self">go-self</a>';
+
+test('a target="_self" link clicked in Preview leaves the preview showing the body', async () => {
+  const result = await sendHtml('self-click', SELF_PAGE);
+  await showBodyView(result, 'response-body', 'Preview');
+  const frame = result.frameLocator('[data-testid="response-body-preview"]');
+  await expect(frame.getByText('SELF-BODY')).toBeVisible();
+  // A mark on the element: the re-mount after the navigation replaces it, which shows the link did navigate.
+  const element = result.getByTestId('response-body-preview');
+  await element.evaluate((node) =>
+    node.setAttribute('data-spec-mark', 'before'),
+  );
+  await frame.locator('#self').click();
+  await settle(testApp.window);
+  await expect(frame.getByText('SELF-BODY')).toBeVisible();
+  await expect(element).toHaveCount(1);
+  await expect(element).not.toHaveAttribute('data-spec-mark', 'before');
+});
+
+test('a target="_self" link activated with Enter leaves the preview showing the body', async () => {
+  const result = await sendHtml('self-enter', SELF_PAGE);
+  await showBodyView(result, 'response-body', 'Preview');
+  const frame = result.frameLocator('[data-testid="response-body-preview"]');
+  await expect(frame.getByText('SELF-BODY')).toBeVisible();
+  const element = result.getByTestId('response-body-preview');
+  await element.evaluate((node) =>
+    node.setAttribute('data-spec-mark', 'before'),
+  );
+  await frame.locator('#self').focus();
+  await testApp.window.keyboard.press('Enter');
+  await settle(testApp.window);
+  await expect(frame.getByText('SELF-BODY')).toBeVisible();
+  await expect(element).not.toHaveAttribute('data-spec-mark', 'before');
+});
+
+test('Load more in a paged Preview re-renders in the same frame, with no re-mount', async () => {
+  const total = await sendPagedHtml('self-paged');
+  await showBodyView(panel(), 'response-body', 'Preview');
+  const element = panel().getByTestId('response-body-preview');
+  const frame = panel().frameLocator('[data-testid="response-body-preview"]');
+  await expect(frame.getByText('FIRST-MRK')).toBeVisible();
+  // A mark on the element: a re-mount replaces the element, and the mark with it.
+  await element.evaluate((node) => node.setAttribute('data-spec-mark', 'kept'));
+  const loadMore = panel().getByRole('button', { name: 'Load more' });
+  const code = panel().getByTestId('response-body');
+  // The body is about 2.5 MiB: the first Load more reads to 2 MiB, the second to its end.
+  for (const read of [2 * MIB, total]) {
+    await loadMore.click();
+    await expect(code).toHaveAttribute('data-loaded-chars', String(read));
+    await expect(frame.getByText('FIRST-MRK')).toBeVisible();
+    await settle(testApp.window);
+    await expect(element).toHaveAttribute('data-spec-mark', 'kept');
+  }
 });

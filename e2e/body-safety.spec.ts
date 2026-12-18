@@ -14,6 +14,7 @@ import {
 import {
   bodyLines,
   chooseBodyType,
+  cspViolations,
   expectNoCspViolations,
   launchWithTestDatabase,
   settle,
@@ -27,6 +28,8 @@ let capture: CaptureServer;
 let testApp: TestApp;
 // Each error with the URL of the document or resource it is reported for (ConsoleMessage.location()).
 let consoleErrors: { text: string; url: string }[] = [];
+// The page CSP's refusal of the remote target="_self" navigation, once expectPreviewInert has asserted it.
+let remoteFramingRefused: string | null = null;
 
 // Each part sets a page-level flag if it ever runs.
 const MARKUP = [
@@ -45,6 +48,8 @@ const htmlBody = (remote: string) =>
     URL_IN_BODY,
     `<img src="${remote}/remote-img">`,
     `<a id="follow" href="${remote}/clicked">follow-me</a>`,
+    `<a id="self-app" target="_self" href="/nav-self">self-app</a>`,
+    `<a id="self-remote" target="_self" href="${remote}/self-remote">self-remote</a>`,
     `</body></html>`,
   ].join('\n');
 
@@ -116,6 +121,7 @@ for (const [type, body, views] of bodies) {
   test(`a ${type} body holding markup shows as text, runs nothing and opens nothing`, async () => {
     const { app, window } = testApp;
     consoleErrors = [];
+    remoteFramingRefused = null;
     capture.requests.length = 0;
     // The body for the call; the link's tab gets plain text, so nothing in that tab runs either.
     capture.respondBy(({ url }) =>
@@ -172,10 +178,20 @@ for (const [type, body, views] of bodies) {
       expect(window.url()).toBe(pageUrl);
     }
     // Preview's frame logs an error for each blocked script and load (spike-inert-frame.md, surprise 1); those are
-    // reported for about:srcdoc. Every other error fails the test.
-    expect(consoleErrors.filter(({ url }) => url !== 'about:srcdoc')).toEqual(
-      [],
-    );
+    // reported for about:srcdoc. The same-origin target="_self" navigation's refusal is reported for its URL, and
+    // expectPreviewInert asserts it is exactly one 403. Every other error fails the test.
+    expect(
+      consoleErrors.filter(
+        ({ url, text }) =>
+          url !== 'about:srcdoc' &&
+          url !== `${testApp.origin}/nav-self` &&
+          !(
+            url === '' &&
+            remoteFramingRefused !== null &&
+            text.startsWith(remoteFramingRefused)
+          ),
+      ),
+    ).toEqual([]);
     await expectNoCspViolations(window);
   });
 }
@@ -249,4 +265,48 @@ async function expectPreviewInert(pages: number, pageUrl: string) {
     )
     .toBe(true);
   expect(consoleErrors.filter(({ url }) => url.startsWith(origin))).toEqual([]);
+
+  // A body's target="_self" link navigates the frame; the app re-mounts it with the body (fix-preview-review-nits,
+  // phase 3). Run after every check above: the re-mount replaces the Frame they hold. The navigation's request still
+  // goes out: to the app's server for a same-origin link (refused without the session cookie); a remote one is
+  // refused by the page's CSP before it leaves.
+  for (const id of ['self-app', 'self-remote']) {
+    await preview.locator(`#${id}`).click();
+    await settle(window);
+    await expect(preview.getByText('follow-me')).toBeVisible();
+    const again = await (await element.elementHandle())?.contentFrame();
+    if (!again) throw new Error('the preview frame has no document');
+    expect(again.url()).toBe('about:srcdoc');
+    expect(await frameFlag(again)).toBeNull();
+    expect(await flag()).toBeNull();
+    expect(app.pages()).toHaveLength(pages);
+    expect(window.url()).toBe(pageUrl);
+  }
+  expect(capture.requests.map(({ url }) => url)).not.toContain('/self-remote');
+  // The remote one is refused by the page's CSP (frame-src falls back to default-src 'self'): one violation on the
+  // app's page and one console error with no URL. Both are asserted exactly, then the recorded violation is cleared,
+  // so expectNoCspViolations keeps its meaning for the rest of this test and the next ones on this page.
+  const framing = `Framing '${capture.url}/' violates the following Content Security Policy directive`;
+  expect(await cspViolations(window)).toEqual([
+    `frame-src blocked ${capture.url}`,
+  ]);
+  expect(
+    consoleErrors.filter(
+      ({ url, text }) => url === '' && text.startsWith(framing),
+    ),
+  ).toHaveLength(1);
+  await window.evaluate(() => {
+    (
+      window as unknown as { __cspViolations: string[] }
+    ).__cspViolations.length = 0;
+  });
+  remoteFramingRefused = framing;
+  // The same-origin navigation is the one request from the frame that reaches the app's server: refused 403, with
+  // exactly one console error at its URL. The test's console rule excludes that URL and nothing broader.
+  expect(consoleErrors.filter(({ url }) => url.startsWith(origin))).toEqual([
+    {
+      text: 'Failed to load resource: the server responded with a status of 403 (Forbidden)',
+      url: `${origin}/nav-self`,
+    },
+  ]);
 }

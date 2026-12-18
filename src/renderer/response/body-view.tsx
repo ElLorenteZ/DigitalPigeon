@@ -7,12 +7,14 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from 'react';
 import { createPortal } from 'react-dom';
 import type { StoredBody, StoredFile } from '../../core/call-schema';
+import { htmlCharset } from '../../core/charset';
 import {
   type BodyFormatter,
   type BodyKind,
@@ -33,6 +35,41 @@ import { errorText, sizeText } from '../text';
 // ignoreBOM keeps a byte order mark in the decoded text: dropping one would hide bytes the record holds.
 const textDecoder = () => new TextDecoder('utf-8', { ignoreBOM: true });
 
+// The decoder for a body. An HTML response body (`htmlContentType` given) is read in its declared charset
+// (src/core/charset.ts: byte order mark, Content-Type, <meta> in the first bytes, UTF-8); every other body as UTF-8.
+// `unknown` is a declared label no decoder knows; it was skipped for the next source (charset.ts).
+function decoderFor(
+  htmlContentType: string | null,
+  firstBytes: Uint8Array,
+): { decoder: TextDecoder; unknown: string | null } {
+  if (htmlContentType === null)
+    return { decoder: textDecoder(), unknown: null };
+  const charset = htmlCharset([['Content-Type', htmlContentType]], firstBytes);
+  return {
+    decoder: new TextDecoder(charset.encoding, { ignoreBOM: true }),
+    unknown: charset.unknown,
+  };
+}
+
+// Names the encoding the body was decoded with: a skipped header label can be followed by a <meta> charset, so it is
+// not always UTF-8 (code review 2, fix-preview-review-nits).
+function CharsetNote({
+  testId,
+  unknown,
+  encoding,
+}: {
+  testId: string;
+  unknown: string | null;
+  encoding: string;
+}) {
+  return unknown === null ? null : (
+    <p data-testid={`${testId}-charset`} className="body-note">
+      The body declares charset "{unknown}", which is not supported; shown as{' '}
+      {encoding.toUpperCase()}.
+    </p>
+  );
+}
+
 // A body in its document is shown whole; one in a file is shown a page at a time.
 export function BodyText({
   testId,
@@ -49,6 +86,13 @@ export function BodyText({
   /** Offers Preview for an HTML body (response bodies only, ADR 0005). */
   preview?: boolean;
 }) {
+  const kind = bodyKind(headers);
+  // Response HTML bodies only (fix-preview-review-nits): the request body as sent, and other kinds, stay UTF-8.
+  const htmlContentType =
+    preview && kind === 'html'
+      ? (headers.find(([name]) => name.toLowerCase() === 'content-type')?.[1] ??
+        '')
+      : null;
   return (
     // Keyed per body: a body that failed to show must not leave its error on the next call opened in the same place
     // (code review, finding 1).
@@ -59,7 +103,8 @@ export function BodyText({
           key={body.fileId}
           testId={testId}
           file={body}
-          kind={bodyKind(headers)}
+          kind={kind}
+          htmlContentType={htmlContentType}
           controls={controls}
           preview={preview}
         />
@@ -67,7 +112,8 @@ export function BodyText({
         <InlineBodyText
           testId={testId}
           bytes={body}
-          kind={bodyKind(headers)}
+          kind={kind}
+          htmlContentType={htmlContentType}
           controls={controls}
           preview={preview}
         />
@@ -125,10 +171,36 @@ const defaultView = (kind: BodyKind): View =>
 // top navigation; the srcdoc document inherits the page's CSP and carries its own (previewDocument), which block remote
 // loads. previewDocument's <base> prefix turns a plain link click into a blocked popup instead of a navigation of the
 // frame. Memoized: the status poll re-renders every 2 s, and the text can be megabytes (code review 2).
+//
+// A body's target="_self" link still navigates the frame (spike-self-navigation.md). The frame's load events tell it
+// apart: the load after a srcdoc this component set (a mount, or a paged body's new pages) is the frame's own; any
+// other load is a navigation by the body, and the frame is re-mounted with the same srcdoc. This restores the preview;
+// it does not prevent the navigation's request (fix-preview-review-nits, plan.md).
 function PreviewFrame({ testId, text }: { testId: string; text: string }) {
   const srcdoc = useMemo(() => previewDocument(text), [text]);
+  const [mount, setMount] = useState(0);
+  // True from a srcdoc this component set until its load: several srcdoc changes before a load collapse into one,
+  // because a newer srcdoc cancels the older load.
+  const ownLoadPending = useRef(false);
+  const lastSet = useRef<{ mount: number; srcdoc: string } | null>(null);
+  useLayoutEffect(() => {
+    const last = lastSet.current;
+    if (last?.mount !== mount || last.srcdoc !== srcdoc) {
+      ownLoadPending.current = true;
+      lastSet.current = { mount, srcdoc };
+    }
+  }, [mount, srcdoc]);
+  const onLoad = () => {
+    if (ownLoadPending.current) {
+      ownLoadPending.current = false;
+      return;
+    }
+    setMount((count) => count + 1);
+  };
   return (
     <iframe
+      key={mount}
+      onLoad={onLoad}
       sandbox=""
       srcDoc={srcdoc}
       className="body-preview"
@@ -144,12 +216,14 @@ function InlineBodyText({
   testId,
   bytes,
   kind,
+  htmlContentType,
   controls,
   preview,
 }: {
   testId: string;
   bytes: Uint8Array;
   kind: BodyKind;
+  htmlContentType: string | null;
   controls: HTMLElement | null;
   preview: boolean;
 }) {
@@ -157,7 +231,11 @@ function InlineBodyText({
   const [choice, setChoice] = useState({ bytes, view: defaultView(kind) });
   const view = choice.bytes === bytes ? choice.view : defaultView(kind);
   const setView = (next: View) => setChoice({ bytes, view: next });
-  const text = useMemo(() => textDecoder().decode(bytes), [bytes]);
+  const decoded = useMemo(() => {
+    const { decoder, unknown } = decoderFor(htmlContentType, bytes);
+    return { text: decoder.decode(bytes), unknown, encoding: decoder.encoding };
+  }, [bytes, htmlContentType]);
+  const text = decoded.text;
   const shown = useMemo(() => {
     if (kind === 'raw' || view === 'raw') return text;
     const formatter = createFormatter(kind);
@@ -174,6 +252,11 @@ function InlineBodyText({
         preview={preview}
       />
       <BomNote testId={testId} bom={text.startsWith('\uFEFF')} />
+      <CharsetNote
+        testId={testId}
+        unknown={decoded.unknown}
+        encoding={decoded.encoding}
+      />
       {/* The editor stays mounted, hidden, while Preview is shown, so Code returns to the place the reader left it
           (code review, html-response-preview). The frame is unmounted in Code, so returning to Preview re-mounts it: a
           body's own target="_self" link that navigated it away is undone (spike-inert-frame.md, surprise 3). */}
@@ -317,12 +400,14 @@ function PagedBodyText({
   testId,
   file,
   kind,
+  htmlContentType,
   controls,
   preview,
 }: {
   testId: string;
   file: StoredFile;
   kind: BodyKind;
+  htmlContentType: string | null;
   controls: HTMLElement | null;
   preview: boolean;
 }) {
@@ -339,8 +424,17 @@ function PagedBodyText({
   const busy = useRef(false);
   const shown = useRef(true);
   const offset = useRef(0);
-  // Streaming, so a character split across two pages decodes correctly.
-  const decoder = useRef(textDecoder());
+  // Streaming, so a character split across two pages decodes correctly. Created from the first page: an HTML body's
+  // charset can be declared in a <meta> within its first bytes.
+  const decoder = useRef<TextDecoder | null>(null);
+  const [charsetNote, setCharsetNote] = useState<{
+    unknown: string | null;
+    encoding: string;
+  }>({ unknown: null, encoding: 'utf-8' });
+  // Read through a ref: the decoder is fixed by the first page, and a dependency on the value would re-run the effect
+  // below and read a page nobody asked for (code review, fix-preview-review-nits).
+  const contentTypeRef = useRef(htmlContentType);
+  contentTypeRef.current = htmlContentType;
   // The formatter for the model being shown; it carries its state from one page to the next.
   const formatter = useRef<BodyFormatter | null>(null);
   // A page ending in CR is held back by that CR until the next page: appended as two edits, a CR and the LF that
@@ -419,6 +513,14 @@ function PagedBodyText({
       } else {
         offset.current += got.bytes.length;
         const last = offset.current >= file.length;
+        if (decoder.current === null) {
+          const chosen = decoderFor(contentTypeRef.current, got.bytes);
+          decoder.current = chosen.decoder;
+          setCharsetNote({
+            unknown: chosen.unknown,
+            encoding: chosen.decoder.encoding,
+          });
+        }
         const text = decoder.current.decode(got.bytes, { stream: !last });
         if (pages.current.length === 0 && text.startsWith('\uFEFF'))
           setBom(true);
@@ -472,6 +574,11 @@ function PagedBodyText({
         preview={preview}
       />
       <BomNote testId={testId} bom={bom} />
+      <CharsetNote
+        testId={testId}
+        unknown={charsetNote.unknown}
+        encoding={charsetNote.encoding}
+      />
       {/* The editor's host stays mounted, hidden, while Preview is shown: the editor is created once for this host
           (useBodyEditor), and a host removed and added again would leave Code blank. */}
       <div
@@ -481,8 +588,9 @@ function PagedBodyText({
         data-loaded-chars={loadedChars}
         hidden={previewShown}
       />
+      {/* Its own id: a failed page read below renders `${testId}-error` at the same time (code review 3). */}
       {previewed && 'error' in previewed ? (
-        <p data-testid={`${testId}-error`} className="error">
+        <p data-testid={`${testId}-preview-error`} className="error">
           Could not show the preview: {previewed.error}
         </p>
       ) : null}
@@ -491,8 +599,11 @@ function PagedBodyText({
           <PreviewFrame testId={testId} text={previewed.text} />
           {previewed.capped ? (
             <p data-testid={`${testId}-preview-capped`} className="body-note">
-              Preview shows the first {sizeText(PREVIEW_MAX_CHARS)} of the page;
-              Code shows the rest.
+              {/* PREVIEW_MAX_CHARS counts string length, not bytes, so sizeText's MiB would misstate it. A fixed
+                  locale keeps the number the same on every machine (code review 3). */}
+              Preview shows the first{' '}
+              {PREVIEW_MAX_CHARS.toLocaleString('en-US')} characters of the
+              page; Code shows the rest.
             </p>
           ) : remaining > 0 ? (
             <p data-testid={`${testId}-preview-partial`} className="body-note">

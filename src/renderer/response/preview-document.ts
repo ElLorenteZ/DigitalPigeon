@@ -11,7 +11,7 @@ export const PREVIEW_POLICY =
 export function previewDocument(text: string): string {
   // The decoder keeps a leading byte order mark (body-view.tsx, textDecoder). After the prefix it would be a text node,
   // which opens <body> and puts the page's <head> content in the body (code review, html-response-preview).
-  const body = text.startsWith('﻿') ? text.slice(1) : text;
+  const body = text.startsWith('\uFEFF') ? text.slice(1) : text;
   return `<meta http-equiv="Content-Security-Policy" content="${PREVIEW_POLICY}"><base target="_blank">${body}`;
 }
 

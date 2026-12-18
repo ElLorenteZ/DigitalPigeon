@@ -8,8 +8,13 @@ import { msText, shortId, statusClass, statusLabel } from './call-text';
 import { HeaderTable } from './header-table';
 import { RequestAsSent } from './request-as-sent';
 
-// The Body tab's count names what the body is, as screen 01 does: JSON, XML, or Text for anything else.
-const KIND_LABEL = { json: 'JSON', xml: 'XML', raw: 'Text' } as const;
+// The Body tab's count names what the body is, as screen 01 does: JSON, XML, HTML, or Text for anything else.
+const KIND_LABEL = {
+  json: 'JSON',
+  xml: 'XML',
+  html: 'HTML',
+  raw: 'Text',
+} as const;
 
 // The response as screens 01 and 09 show it: a header row with the status pill, duration, size, and when it was
 // recorded with the id of its call, then Body and Headers tabs. Panels stay mounted, so the body editor keeps its place across a switch.
@@ -113,6 +118,7 @@ export function CompletionView({
           testId="response-body"
           body={body}
           headers={headers}
+          preview
           controls={controls}
         />
       </div>
@@ -201,6 +207,7 @@ export function CompletionView({
           testId="response-body"
           body={body}
           headers={headers}
+          preview
           controls={controls}
         />
       </div>

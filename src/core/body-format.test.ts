@@ -55,7 +55,9 @@ describe('bodyKind', () => {
     ['application/soap+xml', 'Content-Type', 'xml'],
     [' application/json ', 'Content-Type', 'json'],
     ['text/plain', 'Content-Type', 'raw'],
-    ['text/html', 'Content-Type', 'raw'],
+    ['text/html', 'Content-Type', 'html'],
+    ['Text/HTML; charset=utf-8', 'content-type', 'html'],
+    ['application/xhtml+xml', 'Content-Type', 'xml'],
     ['application/jsonp', 'Content-Type', 'raw'],
     ['application/x-www-form-urlencoded', 'Content-Type', 'raw'],
     ['', 'Content-Type', 'raw'],
@@ -269,6 +271,14 @@ describe('raw', () => {
   test('text passes through unchanged, in any number of pieces', () => {
     expect(format('raw', ' {"a" : 1}\r\n', '<x/>  ')).toBe(
       ' {"a" : 1}\r\n<x/>  ',
+    );
+  });
+});
+
+describe('html', () => {
+  test('text passes through unchanged, in any number of pieces', () => {
+    expect(format('html', ' <p  class="a">\r\n', 'hi</p>  ')).toBe(
+      ' <p  class="a">\r\nhi</p>  ',
     );
   });
 });

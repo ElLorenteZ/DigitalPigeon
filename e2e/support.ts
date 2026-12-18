@@ -68,11 +68,12 @@ export async function bodyEdge(
   return (edge === 'end' ? lines.at(-1) : lines[0]) ?? line;
 }
 
-// A JSON or XML body opens Pretty; a test that checks the recorded text presses Raw first.
+// A JSON or XML body opens Pretty; a test that checks the recorded text presses Raw first. An HTML response body
+// opens in Code; Preview shows it rendered in a sandboxed frame (ADR 0005).
 export const showBodyView = (
   scope: Page | Locator,
   testId: string,
-  view: 'Pretty' | 'Raw',
+  view: 'Pretty' | 'Raw' | 'Code' | 'Preview',
 ) =>
   scope
     .getByTestId(`${testId}-view`)

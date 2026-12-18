@@ -13,7 +13,10 @@ the host or in a container, and the UI runs in Chrome
   `src/shared/ipc-contract.ts`, sent by `src/renderer/api.ts` and validated with `zod` on the server — never a generic
   "invoke anything" endpoint.
 - **Response bodies are untrusted input.** Never render them as live HTML (`dangerouslySetInnerHTML`, `innerHTML`,
-  `<iframe srcdoc>`, `webview`). Display them as text or in the editor. Never relax the production CSP.
+  `webview`, an `<iframe>` without `sandbox=""`, or one with any `allow-*` token). Display them as text or in the
+  editor. The one permitted rendered form is an `<iframe sandbox="">` fed by `srcdoc` under the unchanged CSP
+  (`context/foundation/decisions/0005-response-bodies-render-only-in-a-sandboxed-srcdoc-frame.md`). Never relax the
+  production CSP.
 - **The local server is reachable by every page in every browser on the machine** (ADR 0003). On the host it binds to
   `127.0.0.1` only. In a container it binds `DP_BIND_HOST` (`0.0.0.0`) and is published only as
   `127.0.0.1:<port>:<port>` (same port on both sides); `DP_BIND_HOST` is set only by the Dockerfile and compose file.

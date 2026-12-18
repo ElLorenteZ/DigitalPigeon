@@ -116,14 +116,18 @@ demand and binds nothing.
 - **Because:** A literal U+FEFF looks the same as no character in editors, diffs and review, and it passes typecheck,
   lint and tests. A reader cannot tell a test about a BOM from a test about plain text, and an editor that strips
   the character silently changes the test. In this project such characters have come from more than one source: a
-  formatter rewriting escapes and an agent's file writes.
+  formatter rewriting escapes, an agent's file writes, and an edit script whose own string literal turned the escape
+  into the character (a Python `'\uFEFF'` without a raw string or doubled backslash).
 - **Incidents:** editor-and-formatting (2026-11-08: `oxfmt --write` turned escapes in `src/core/body-format.test.ts`
   into 4 literal U+FEFF characters, review F7, accepted; the same change left 2 in `src/renderer/app.tsx`),
   saved-requests-and-environments (commit 41d00ed: 1 literal U+FEFF in `src/core/saved-request-store.int.test.ts:77`,
   not noticed by its review), body-code-editor (2026-12-04: the agent's Write tool put literal U+FEFF into
   `body-text.ts`, `body-text.test.ts` and `e2e/body-editor.spec.ts`; caught by a byte search and replaced),
   response-panel (2026-12-08: an agent file write put one literal into `e2e/bodies.spec.ts:490`; caught by the
-  check in phase 6). Different mechanisms: a formatter, and file writes in three changes.
+  check in phase 6), html-response-preview (2026-12-17: Python edit scripts wrote 4 literals into
+  `src/renderer/response/preview-document.ts` and its test; its review did not run the check; found by
+  fix-preview-review-nits review F1 on 2026-12-18 and replaced). Different mechanisms: a formatter, file writes in
+  three changes, and an edit script's string literal.
 - **Promoted:** 2026-12-05. On that date `oxfmt` (the version installed) kept a `'\uFEFF'` escape unchanged when it
   formatted `body-text.ts`, so the formatter's part may no longer apply.
 - **Check:** `LC_ALL=C grep -rln $'\xef\xbb\xbf' src e2e test-support` prints nothing. The 7 older literals in
@@ -602,3 +606,14 @@ Different from the 2026-12-12 viewport entry (a fixture too small to fail): here
 viewport scenario fails intermittently on its first assertion, diagnose the varying start with `/lz-debug` and promote
 a rule to establish the starting position before asserting what an action keeps in view.
 Source: `context/archive/html-response-preview/raw/progress.md`, Phase 3 entry, "Flake found and fixed".
+
+### 2026-12-18 — The e2e CSP violation recorder carried one test's expected violation into the next
+
+`recordCspViolations` (`e2e/support.ts:177`) keeps violations on the page's window, and `e2e/body-safety.spec.ts`
+runs its tests on one page created in `beforeAll`. In `fix-preview-review-nits` Phase 3 the remote `target="_self"`
+link's expected `frame-src` violation stayed in the list and failed `expectNoCspViolations` in the next test. Fixed by
+asserting the violation exactly, then clearing `__cspViolations` in the same test. One incident, found on the first run.
+Same family as the standing rule "Restore every stubbed operation in a finally…" (harness state outliving its
+scenario), but a different mechanism: a recorder, not a stub. If a second page-level recorder or listener leaks into
+later tests, widen that rule to every piece of harness state a scenario changes on a shared page.
+Source: `context/archive/fix-preview-review-nits/raw/progress.md`, Phase 3 entry, Drift.

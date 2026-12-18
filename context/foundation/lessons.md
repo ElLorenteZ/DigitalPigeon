@@ -1,6 +1,6 @@
 ---
 produced-by: lz-lessons
-updated: 2026-12-14
+updated: 2026-12-18
 standing-rules: 10
 ---
 
@@ -567,3 +567,38 @@ During `saved-request-drafts` the keyboard scenario of `e2e/environments.spec.ts
 alone, and it failed the same way on unchanged `main`, so it was recorded as pre-existing and not fixed. One
 incident; cause not diagnosed. If it fails again, diagnose it with `/lz-debug` before rerunning.
 Source: `context/archive/saved-request-drafts/record.md`, section 5.
+
+### 2026-12-18 — Playwright recorded none of the requests a sandboxed srcdoc frame made
+
+`html-response-preview` Phase 4 planned to assert the preview frame's one request to the app's server (`GET /x`) with
+`page.on('request')`. The request was made and refused (the console showed a 403 at `/x`), but `page.on('request')`,
+`context.on('request')` and the page's CDP `Network` domain reported nothing: in Google Chrome under @playwright/test
+1.64.1 the `<iframe sandbox="">` `srcdoc` frame runs out of process (it has its own CDP session). The plan was revised
+to observe through the console (revision 3). One incident. Same family as the 2026-11-08 and 2026-11-23 entries (a check
+that observes less than its claim), through a fourth mechanism; the expected positive observation never arrived, so
+the gap showed on the first run. Not promoted: no second incident of this mechanism, and the family is caught by
+"Show each test red". If a second e2e check relies on Playwright's request events for traffic from a sandboxed or
+cross-origin frame, promote a rule to confirm the route reports that frame's traffic before a plan relies on it.
+Source: `context/archive/html-response-preview/raw/progress.md`, Phase 4 blocked entry; `raw/plan.md`, Revision 3.
+
+### 2026-12-18 — `frame.url()` did not change when the frame was navigated to an error page
+
+In `html-response-preview` Phase 4 red run 2 (the `<base target="_blank">` prefix removed), a link click navigated the
+preview frame to a page the CSP refused; the frame showed an error page, but `frame.url()` still read `about:srcdoc`
+and the planned assertion passed. The run hung at the next step until a visible-content assertion (the preview still
+shows the body's link text) was added; that assertion failed as intended. One incident. Caught by the standing rule
+"Show each test red", which is why it is not promoted: the red run found the blind check. Same family as the entry
+above and the 2026-11-06 presence-check entry.
+Source: `context/archive/html-response-preview/raw/progress.md`, Phase 4 done entry, red run 2.
+
+### 2026-12-18 — A T2.9 viewport check failed 2 in 21 runs because the result landed at a varying height
+
+`html-response-preview`'s Code / Preview viewport scenario (`e2e/bodies.spec.ts`) failed with `viewport ratio 0.856`
+in 2 of 21 full-file runs. A position probe showed every element above the body at the same height, and the body box
+starting at 452 px in passing runs and 498 px in failing ones (800 px viewport), before any switch. Cause of the 46 px
+not identified. The scenario now scrolls the body into view and asserts it before the first switch. The JSON T2.9
+scenario (`bodies.spec.ts:194`) asserts at ratio 0.9 without that step; no failure of it is recorded. One incident.
+Different from the 2026-12-12 viewport entry (a fixture too small to fail): here the start position varies. If another
+viewport scenario fails intermittently on its first assertion, diagnose the varying start with `/lz-debug` and promote
+a rule to establish the starting position before asserting what an action keeps in view.
+Source: `context/archive/html-response-preview/raw/progress.md`, Phase 3 entry, "Flake found and fixed".

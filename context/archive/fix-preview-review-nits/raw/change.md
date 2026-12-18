@@ -1,11 +1,11 @@
 ---
 change_id: fix-preview-review-nits
 title: Fix the open review items of the HTML preview, from error ids to link navigation
-status: planned
+status: closed
 ticket: null
 created: 2026-12-18
 updated: 2026-12-18
-closed: null
+closed: 2026-12-18
 produced-by: lz-change
 ---
 
@@ -54,3 +54,6 @@ navigation"
     the body's links, which `html-response-preview` rejected.
   - Charset: byte order mark, then the Content-Type `charset`, then a `<meta>` within the first 1024 bytes, then
     UTF-8; an unknown label falls back to UTF-8 with a note.
+- 2026-12-18, closed: shipped in PR #39 (merge `fed22ed`). All 3 phases done with verification; review verdict
+  merge-with-fixes, F1 fixed, F2 accepted; two code-review rounds, findings fixed or accepted. Status corrected from
+  `planned` (artifacts showed `reviewing`).

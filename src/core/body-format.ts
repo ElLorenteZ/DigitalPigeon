@@ -3,7 +3,7 @@
 // page arrives. Only whitespace between tokens changes: every other character is copied as written, which
 // keeps numbers beyond 2^53, escapes and entities exactly as recorded.
 
-export type BodyKind = 'json' | 'xml' | 'raw';
+export type BodyKind = 'json' | 'xml' | 'html' | 'raw';
 
 export interface BodyFormatter {
   /** Formats the next piece of the body, returning the text that can be shown now. */
@@ -16,7 +16,7 @@ const INDENT = '  ';
 const isSpace = (c: string) =>
   c === ' ' || c === '\t' || c === '\n' || c === '\r';
 
-/** The kind of a recorded body, from its declared Content-Type. Anything not JSON or XML is raw. */
+/** The kind of a recorded body, from its declared Content-Type. Anything not JSON, XML or HTML is raw. */
 export function bodyKind(
   headers: readonly (readonly [string, string])[],
 ): BodyKind {
@@ -32,6 +32,7 @@ export function bodyKind(
   ) {
     return 'xml';
   }
+  if (type === 'text/html') return 'html';
   return 'raw';
 }
 

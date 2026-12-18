@@ -1,4 +1,4 @@
-// Monaco, set up once for the renderer: the JSON and XML languages, bundled workers, the design's theme, and the
+// Monaco, set up once for the renderer: the JSON, XML and HTML languages, bundled workers, the design's theme, and the
 // hook every body editor is created with. Moved from app.tsx (body-code-editor, phase 3).
 // Before the editor API: the JSON language loads this module lazily, and the editor contributions it imports register
 // their services as they load. Loaded after the first editor exists, five of them throw "depends on UNKNOWN service";
@@ -7,9 +7,11 @@ import 'monaco-editor/internal/common/workers.js';
 import * as monaco from 'monaco-editor/editor/editor.api.js';
 import EditorWorker from 'monaco-editor/editor/editor.worker.js?worker';
 import JsonWorker from 'monaco-editor/language/json/json.worker.js?worker';
-// Only the JSON and XML languages.
+// Only the JSON, XML and HTML languages. HTML is the Monarch grammar: highlighting only, no worker (html-response-preview
+// spike B); <script> and <style> content draws as plain text.
 import { jsonDefaults } from 'monaco-editor/language/json/monaco.contribution.js';
 import 'monaco-editor/languages/definitions/xml/register.js';
+import 'monaco-editor/languages/definitions/html/register.js';
 import { type RefObject, useEffect, useRef } from 'react';
 
 export { monaco };

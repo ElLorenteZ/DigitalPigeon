@@ -16,6 +16,7 @@ import {
   showBodyView,
   showCall,
   showRequest,
+  showRequestTab,
   showSidebarTab,
   type TestApp,
   expectFormBody,
@@ -73,6 +74,15 @@ const fillTextRequest = async (
   await window.getByLabel('URL').fill(`${capture.url}${path}`);
   await chooseBodyType(window, type);
   await fillBody(window, text);
+};
+
+// Sends and returns the History row for a path unique to this run: History is read by that URL, not by position or
+// count (lessons.md, "Read History in a scenario only when the scenario controls what History lists").
+const sendAndSeeRowFor = async (path: string) => {
+  await button('Send').click();
+  const row = history().filter({ hasText: path });
+  await expect(row).toHaveCount(1, { timeout: 30_000 });
+  return row;
 };
 
 const sendAndSeeNewRow = async () => {
@@ -508,4 +518,319 @@ test('on the response tab row, Pretty / Raw hides with the Body tab, and the byt
   await expect(pretty).toBeHidden();
   await tabs.getByRole('tab', { name: /^Body / }).click();
   await expect(pretty).toBeVisible();
+});
+
+test('an HTML response shows highlighted in the editor, its Body tab reads HTML, and it has no Pretty / Raw switch', async () => {
+  const { window } = testApp;
+  capture.respondWith({
+    status: 200,
+    headers: { 'Content-Type': 'text/html; charset=utf-8' },
+    body: Buffer.from('<p class="a">hi</p>'),
+  });
+  await window.getByLabel('Method').selectOption('GET');
+  const path = `/html-${Date.now()}`;
+  await window.getByLabel('URL').fill(`${capture.url}${path}`);
+  await chooseBodyType(window, 'none');
+  await sendAndSeeRowFor(path);
+
+  const result = window.getByTestId('result');
+  const shown = result.getByTestId('response-body');
+  await expectBodyText(shown, '<p class="a">hi</p>');
+  await expect(
+    result.getByRole('tab', { name: 'Body HTML', exact: true }),
+  ).toBeVisible();
+  // The HTML grammar splits the line into tokens (tag, attribute, value, text); plaintext draws it as one span.
+  await expect
+    .poll(() => shown.locator('.view-line span span').count())
+    .toBeGreaterThan(1);
+  await expect(
+    result.getByRole('button', { name: 'Pretty', exact: true }),
+  ).toHaveCount(0);
+});
+
+// Code | Preview (html-response-preview, phase 3). Preview is an <iframe sandbox=""> fed by srcdoc (ADR 0005); its
+// inertness is T1.8's, in body-safety.spec.ts.
+const PAGE = '<h1>Pigeon page</h1><p>rendered text</p>';
+
+const sendHtml = async (path: string, page: string = PAGE) => {
+  const { window } = testApp;
+  capture.respondWith({
+    status: 200,
+    headers: { 'Content-Type': 'text/html' },
+    body: Buffer.from(page),
+  });
+  await window.getByLabel('Method').selectOption('GET');
+  const unique = `/${path}-${Date.now()}`;
+  await window.getByLabel('URL').fill(`${capture.url}${unique}`);
+  await chooseBodyType(window, 'none');
+  await sendAndSeeRowFor(unique);
+  return window.getByTestId('result');
+};
+
+test('an HTML response opens in Code, Preview shows it rendered, and Code shows the text again', async () => {
+  const result = await sendHtml('preview');
+  const view = result.getByTestId('response-body-view');
+  await expect(view).toHaveAttribute('data-view', 'code');
+  await expectBodyText(result.getByTestId('response-body'), PAGE);
+  await expect(result.getByTestId('response-body-preview')).toHaveCount(0);
+
+  await showBodyView(result, 'response-body', 'Preview');
+  await expect(view).toHaveAttribute('data-view', 'preview');
+  const frame = result.frameLocator('[data-testid="response-body-preview"]');
+  await expect(
+    frame.getByRole('heading', { name: 'Pigeon page' }),
+  ).toBeVisible();
+  await expect(frame.locator('body')).toContainText('rendered text');
+  await expect(result.getByTestId('response-body')).toBeHidden();
+
+  await showBodyView(result, 'response-body', 'Code');
+  await expect(view).toHaveAttribute('data-view', 'code');
+  await expectBodyText(result.getByTestId('response-body'), PAGE);
+  await expect(result.getByTestId('response-body-preview')).toHaveCount(0);
+});
+
+test('T2.9 — switching an HTML response between Code and Preview keeps the body area in view', async () => {
+  const result = await sendHtml('preview-view');
+  // Where the result lands after Send varies by a few dozen pixels between runs (the body box can start at 452 or 498
+  // px in an 800 px viewport), which is not what this checks: bring the body into view first, then switch.
+  const code = result.getByTestId('response-body');
+  await code.scrollIntoViewIfNeeded();
+  await expect(code).toBeInViewport({ ratio: 0.9 });
+  for (const [view, shown] of [
+    ['Preview', 'response-body-preview'],
+    ['Code', 'response-body'],
+    ['Preview', 'response-body-preview'],
+  ] as const) {
+    await showBodyView(result, 'response-body', view);
+    await expect(result.getByTestId(shown)).toBeInViewport({ ratio: 0.9 });
+  }
+});
+
+test('a request sent with Content-Type text/html shows no Code / Preview switch in Request as sent', async () => {
+  const { window } = testApp;
+  capture.respondWith({
+    status: 200,
+    headers: { 'Content-Type': 'text/html' },
+    body: Buffer.from(PAGE),
+  });
+  // Short: the panel is narrow and wraps a long line.
+  const sent = '<b>sent</b>';
+  const path = `/sent-html-${Date.now()}`;
+  await fillTextRequest('POST', path, 'text', sent);
+  await showRequestTab(window, 'Headers');
+  await button('Add header').click();
+  await window.getByLabel('Header name 1').fill('Content-Type');
+  await window.getByLabel('Header value 1').fill('text/html');
+  let row;
+  try {
+    row = await sendAndSeeRowFor(path);
+  } finally {
+    // The form keeps its headers; later scenarios must not send this one.
+    await showRequestTab(window, 'Headers');
+    await button('Remove header 1').click();
+  }
+
+  await row.getByRole('button').first().click();
+  await expectBodyText(panel().getByTestId('call-request-body'), sent);
+  await expect(panel().getByTestId('call-request-body-view')).toHaveCount(0);
+  // The response in the same panel has the switch, so the request's lack of one is not a missing panel.
+  await expect(panel().getByTestId('response-body-view')).toHaveCount(1);
+  await expect(
+    panel().getByRole('button', { name: 'Preview', exact: true }),
+  ).toHaveCount(1);
+});
+
+test('the preview frame carries an empty sandbox attribute (ADR 0005: no allow-* token)', async () => {
+  const result = await sendHtml('preview-sandbox');
+  await showBodyView(result, 'response-body', 'Preview');
+  const frame = result.getByTestId('response-body-preview');
+  await expect(frame).toHaveAttribute('sandbox', '');
+});
+
+test('the preview frame has a white background, so a page with none of its own is readable on the dark theme', async () => {
+  const result = await sendHtml('preview-background');
+  await showBodyView(result, 'response-body', 'Preview');
+  await expect(result.getByTestId('response-body-preview')).toHaveCSS(
+    'background-color',
+    'rgb(255, 255, 255)',
+  );
+});
+
+// Code review (html-response-preview): the <base> prefix went in front of a doctype, so the page rendered in quirks
+// mode, and a leading byte order mark opened <body> before the page's <head>.
+// The <style> checks that the frame's own policy (preview-document.ts) keeps a page's inline styles.
+const STANDARDS_PAGE =
+  '<!DOCTYPE html><html><head><title>Std</title><style>p { color: rgb(0, 128, 0) }</style></head><body><p>standards</p></body></html>';
+for (const [name, page] of [
+  ['a doctype', STANDARDS_PAGE],
+  ['a byte order mark and a doctype', `\uFEFF${STANDARDS_PAGE}`],
+] as const) {
+  test(`Preview of a page with ${name} renders in standards mode, with its head in the head`, async () => {
+    const result = await sendHtml('preview-standards', page);
+    await showBodyView(result, 'response-body', 'Preview');
+    const element = result.getByTestId('response-body-preview');
+    await expect(
+      result
+        .frameLocator('[data-testid="response-body-preview"]')
+        .getByText('standards'),
+    ).toBeVisible();
+    const frame = await (await element.elementHandle())?.contentFrame();
+    if (!frame) throw new Error('the preview frame has no document');
+    expect(
+      await frame.evaluate(() => ({
+        mode: document.compatMode,
+        title: document.head.querySelector('title')?.textContent ?? null,
+        color: getComputedStyle(document.querySelector('p') as Element).color,
+      })),
+    ).toEqual({ mode: 'CSS1Compat', title: 'Std', color: 'rgb(0, 128, 0)' });
+  });
+}
+
+test('Code after Preview keeps the place a reader scrolled to in an HTML response', async () => {
+  const lines = Array.from({ length: 400 }, (_, n) => `<p>line ${n}</p>`);
+  const result = await sendHtml('preview-scroll', lines.join('\n'));
+  const code = result.getByTestId('response-body');
+  await expect
+    .poll(async () => (await bodyLines(code))[0])
+    .toBe('<p>line 0</p>');
+  const box = await code.boundingBox();
+  if (!box) throw new Error('the body is not shown');
+  await testApp.window.mouse.move(
+    box.x + box.width / 2,
+    box.y + box.height / 2,
+  );
+  await testApp.window.mouse.wheel(0, 3000);
+  await expect
+    .poll(async () => (await bodyLines(code))[0])
+    .not.toBe('<p>line 0</p>');
+  // One more frame, so the line read is the one drawn after the scroll settled.
+  await testApp.window.evaluate(() => new Promise(requestAnimationFrame));
+  const top = (await bodyLines(code))[0];
+
+  await showBodyView(result, 'response-body', 'Preview');
+  await expect(result.getByTestId('response-body-preview')).toBeVisible();
+  await showBodyView(result, 'response-body', 'Code');
+  await expect(code).toBeVisible();
+  await expect.poll(async () => (await bodyLines(code))[0]).toBe(top);
+});
+
+// A paged HTML body (over 1 MiB) previews the pages loaded so far (html-response-preview, phase 5). Every line is 16
+// bytes with its leading line break, so each 1 MiB page ends at the end of a line: line n is `<p>F${n, 7 digits}</p>`.
+const pagedLine = (n: number) => `<p>F${String(n).padStart(7, '0')}</p>`;
+const sendPagedHtml = async (path: string) => {
+  const lines = ['<p>FIRST-MRK</p>'];
+  for (let n = 1; lines.length * 16 < 2.5 * MIB; n += 1)
+    lines.push(pagedLine(n));
+  lines.push('<p>FINAL-MRK</p>');
+  const body = lines.join('\n');
+  capture.respondWith({
+    status: 200,
+    headers: { 'Content-Type': 'text/html' },
+    body: Buffer.from(body),
+  });
+  await testApp.window.getByLabel('Method').selectOption('GET');
+  const unique = `/${path}-${Date.now()}`;
+  await testApp.window.getByLabel('URL').fill(`${capture.url}${unique}`);
+  await chooseBodyType(testApp.window, 'none');
+  const row = await sendAndSeeRowFor(unique);
+  await row.getByRole('button').first().click();
+  await expect(panel().getByTestId('response-body-remaining')).toHaveAttribute(
+    'data-remaining',
+    String(body.length - MIB),
+  );
+  return body.length;
+};
+
+test('a paged HTML response previews the pages loaded, says so, and renders the rest as Load more reads it', async () => {
+  const total = await sendPagedHtml('paged-preview');
+  await showBodyView(panel(), 'response-body', 'Preview');
+  const frame = panel().frameLocator('[data-testid="response-body-preview"]');
+  const partial = panel().getByTestId('response-body-preview-partial');
+  await expect(frame.getByText('FIRST-MRK')).toBeVisible();
+  await expect(partial).toBeVisible();
+  await expect(frame.getByText('FINAL-MRK')).toHaveCount(0);
+
+  const loadMore = panel().getByRole('button', { name: 'Load more' });
+  const remaining = panel().getByTestId('response-body-remaining');
+  let expected = total - MIB;
+  while (expected > 0) {
+    await loadMore.click();
+    expected = Math.max(expected - MIB, 0);
+    if (expected > 0) {
+      await expect(remaining).toHaveAttribute(
+        'data-remaining',
+        String(expected),
+      );
+    } else {
+      await expect(loadMore).toHaveCount(0);
+    }
+  }
+  await expect(partial).toHaveCount(0);
+  await expect(frame.locator('body')).toContainText('FINAL-MRK');
+});
+
+test('Code after Preview on a paged HTML response shows the text, with the pages read while Preview was shown', async () => {
+  await sendPagedHtml('paged-code');
+  const code = panel().getByTestId('response-body');
+  await expect(code).toHaveAttribute('data-loaded-chars', String(MIB));
+  await showBodyView(panel(), 'response-body', 'Preview');
+  await expect(
+    panel().getByTestId('response-body-preview-partial'),
+  ).toBeVisible();
+  await panel().getByRole('button', { name: 'Load more' }).click();
+  await expect(code).toHaveAttribute('data-loaded-chars', String(2 * MIB));
+
+  await showBodyView(panel(), 'response-body', 'Code');
+  await expect(panel().getByTestId('response-body-preview')).toHaveCount(0);
+  await expect(code).toBeVisible();
+  await expect
+    .poll(async () => (await bodyLines(code))[0])
+    .toBe('<p>FIRST-MRK</p>');
+  // The second page, read while Preview was shown, is in the editor: its last line is the text's last line.
+  expect(await bodyEdge(testApp.window, code, 'end')).toBe(
+    pagedLine((2 * MIB) / 16 - 1),
+  );
+});
+
+// Preview renders at most PREVIEW_MAX_CHARS (16 MiB) of a paged body: joining every page loaded meets V8's string
+// limit, and the failure took the Code view with it (code review 2). The pages are read in Code first, so the frame
+// renders once.
+test('Preview of a paged HTML response larger than 16 MiB renders its first 16 MiB and says Code shows the rest', async () => {
+  const lines = ['<p>FIRST-MRK</p>'];
+  for (let n = 1; lines.length * 16 < 17.5 * MIB; n += 1)
+    lines.push(pagedLine(n));
+  lines.push('<p>FINAL-MRK</p>');
+  const body = lines.join('\n');
+  capture.respondWith({
+    status: 200,
+    headers: { 'Content-Type': 'text/html' },
+    body: Buffer.from(body),
+  });
+  await testApp.window.getByLabel('Method').selectOption('GET');
+  const unique = `/paged-capped-${Date.now()}`;
+  await testApp.window.getByLabel('URL').fill(`${capture.url}${unique}`);
+  await chooseBodyType(testApp.window, 'none');
+  const row = await sendAndSeeRowFor(unique);
+  await row.getByRole('button').first().click();
+
+  const loadMore = panel().getByRole('button', { name: 'Load more' });
+  const code = panel().getByTestId('response-body');
+  for (let read = MIB; read < body.length; read += MIB) {
+    await expect(code).toHaveAttribute('data-loaded-chars', String(read));
+    await loadMore.click();
+  }
+  await expect(loadMore).toHaveCount(0);
+  await expect(code).toHaveAttribute('data-loaded-chars', String(body.length));
+
+  await showBodyView(panel(), 'response-body', 'Preview');
+  const frame = panel().frameLocator('[data-testid="response-body-preview"]');
+  await expect(frame.getByText('FIRST-MRK')).toBeVisible({ timeout: 30_000 });
+  await expect(
+    panel().getByTestId('response-body-preview-capped'),
+  ).toContainText('first 16.0 MiB');
+  await expect(frame.getByText('FINAL-MRK')).toHaveCount(0);
+  await expect(
+    panel().getByTestId('response-body-preview-partial'),
+  ).toHaveCount(0);
+  await expect(panel().getByTestId('response-body-error')).toHaveCount(0);
 });

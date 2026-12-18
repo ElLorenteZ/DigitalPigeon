@@ -1073,6 +1073,17 @@ textarea {
   overflow: hidden;
 }
 
+/* An HTML response's Preview (ADR 0005) takes the editor's box. White: a srcdoc page with no background of its own is
+   transparent, and the dark theme would show behind its default black text; white is what a browser shows for it. */
+.body-preview {
+  display: block;
+  width: 100%;
+  height: 20rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #fff;
+}
+
 /* Screen 01's request body: a numbered editor about eleven lines tall. A fixed height keeps Monaco's automatic
    layout from resizing against the main pane's scrollbar (archive/workspace-shell, Surprises). */
 .request-body-editor {

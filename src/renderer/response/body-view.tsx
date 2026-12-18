@@ -1,5 +1,6 @@
 // The body views: a body in its document is shown whole, one in a file a page at a time, both in a read-only Monaco
-// editor. Bodies are untrusted input and are shown as text only (AGENTS.md).
+// editor. Bodies are untrusted input and are shown as text (AGENTS.md); the one rendered form is an HTML response's
+// Preview, an <iframe sandbox=""> fed by srcdoc under the unchanged CSP (ADR 0005).
 import {
   Component,
   type ErrorInfo,
@@ -21,6 +22,11 @@ import {
 import { BODY_PAGE_BYTES } from '../../shared/ipc-contract';
 import { pigeon } from '../api';
 import { monaco, setModel, useBodyEditor } from '../monaco';
+import {
+  PREVIEW_MAX_CHARS,
+  previewDocument,
+  previewPages,
+} from './preview-document';
 import type { Row } from '../request/form-state';
 import { errorText, sizeText } from '../text';
 
@@ -33,12 +39,15 @@ export function BodyText({
   body,
   headers,
   controls = null,
+  preview = false,
 }: {
   testId: string;
   body: StoredBody;
   headers: Row[];
   /** Where the Pretty / Raw switch is drawn, such as the response tab row; beside the body when absent. */
   controls?: HTMLElement | null;
+  /** Offers Preview for an HTML body (response bodies only, ADR 0005). */
+  preview?: boolean;
 }) {
   return (
     // Keyed per body: a body that failed to show must not leave its error on the next call opened in the same place
@@ -52,6 +61,7 @@ export function BodyText({
           file={body}
           kind={bodyKind(headers)}
           controls={controls}
+          preview={preview}
         />
       ) : (
         <InlineBodyText
@@ -59,6 +69,7 @@ export function BodyText({
           bytes={body}
           kind={bodyKind(headers)}
           controls={controls}
+          preview={preview}
         />
       )}
     </BodyBoundary>
@@ -105,7 +116,27 @@ class BodyBoundary extends Component<
   }
 }
 
-type View = 'pretty' | 'raw';
+// Pretty / Raw for JSON and XML; Code / Preview for HTML.
+type View = 'pretty' | 'raw' | 'code' | 'preview';
+const defaultView = (kind: BodyKind): View =>
+  kind === 'html' ? 'code' : 'pretty';
+
+// Inert by the browser, not by code here (ADR 0005): sandbox="" with no allow-* token blocks script, popups, forms and
+// top navigation; the srcdoc document inherits the page's CSP and carries its own (previewDocument), which block remote
+// loads. previewDocument's <base> prefix turns a plain link click into a blocked popup instead of a navigation of the
+// frame. Memoized: the status poll re-renders every 2 s, and the text can be megabytes (code review 2).
+function PreviewFrame({ testId, text }: { testId: string; text: string }) {
+  const srcdoc = useMemo(() => previewDocument(text), [text]);
+  return (
+    <iframe
+      sandbox=""
+      srcDoc={srcdoc}
+      className="body-preview"
+      data-testid={`${testId}-preview`}
+      title="Rendered preview of the response body"
+    />
+  );
+}
 
 // The decoded and formatted text are memoized (useMemo): the status poll re-renders the app every 2 s, and this can
 // hold 1 MiB. The component itself re-renders.
@@ -114,15 +145,17 @@ function InlineBodyText({
   bytes,
   kind,
   controls,
+  preview,
 }: {
   testId: string;
   bytes: Uint8Array;
   kind: BodyKind;
   controls: HTMLElement | null;
+  preview: boolean;
 }) {
-  // Pretty is the default for each body shown; a choice made on one body does not carry to the next.
-  const [choice, setChoice] = useState({ bytes, view: 'pretty' as View });
-  const view = choice.bytes === bytes ? choice.view : 'pretty';
+  // Pretty (Code for HTML) is the default for each body shown; a choice made on one body does not carry to the next.
+  const [choice, setChoice] = useState({ bytes, view: defaultView(kind) });
+  const view = choice.bytes === bytes ? choice.view : defaultView(kind);
   const setView = (next: View) => setChoice({ bytes, view: next });
   const text = useMemo(() => textDecoder().decode(bytes), [bytes]);
   const shown = useMemo(() => {
@@ -138,14 +171,22 @@ function InlineBodyText({
         view={view}
         onChange={setView}
         controls={controls}
+        preview={preview}
       />
       <BomNote testId={testId} bom={text.startsWith('\uFEFF')} />
+      {/* The editor stays mounted, hidden, while Preview is shown, so Code returns to the place the reader left it
+          (code review, html-response-preview). The frame is unmounted in Code, so returning to Preview re-mounts it: a
+          body's own target="_self" link that navigated it away is undone (spike-inert-frame.md, surprise 3). */}
       <MonacoBody
         testId={testId}
         text={shown}
         language={languageOf(kind)}
         loadedChars={text.length}
+        hidden={preview && view === 'preview'}
       />
+      {preview && view === 'preview' ? (
+        <PreviewFrame testId={testId} text={text} />
+      ) : null}
     </div>
   );
 }
@@ -165,22 +206,45 @@ function BomNote({ testId, bom }: { testId: string; bom: boolean }) {
   ) : null;
 }
 
-// Pretty is a display of the recorded text; Raw is the recorded text itself. A raw-kind body has no switch. With
-// `controls` (the response tab row, screens 01 and 02) the switch is drawn there and its sentence is read out only.
+// Pretty is a display of the recorded text; Raw is the recorded text itself. An HTML body has no formatter, so no
+// Pretty / Raw: with `preview` it gets Code (the recorded text) / Preview (rendered, ADR 0005); without, no switch. A
+// raw-kind body has no switch. With `controls` (the response tab row, screens 01 and 02) the switch is drawn there and
+// its sentence is read out only.
+const SWITCHES = {
+  prettyRaw: [
+    ['pretty', 'Pretty'],
+    ['raw', 'Raw'],
+  ],
+  codePreview: [
+    ['code', 'Code'],
+    ['preview', 'Preview'],
+  ],
+} as const;
+const SENTENCE: Record<View, string> = {
+  pretty: 'Pretty-printed for reading; Raw shows the recorded text.',
+  raw: 'Raw: the recorded text.',
+  code: 'Code: the recorded text; Preview shows it rendered, without scripts or remote content.',
+  preview:
+    'Preview: rendered without scripts or remote content; Code shows the recorded text.',
+};
+
 function BodyViewLabel({
   testId,
   kind,
   view,
   onChange,
   controls,
+  preview = false,
 }: {
   testId: string;
   kind: BodyKind;
   view: View;
   onChange: (view: View) => void;
   controls: HTMLElement | null;
+  preview?: boolean;
 }) {
-  if (kind === 'raw') return null;
+  if (kind === 'raw' || (kind === 'html' && !preview)) return null;
+  const buttons = kind === 'html' ? SWITCHES.codePreview : SWITCHES.prettyRaw;
   const label = (
     <div className="row body-view">
       <span
@@ -188,24 +252,18 @@ function BodyViewLabel({
         data-view={view}
         className={controls ? 'sr-only' : undefined}
       >
-        {view === 'pretty'
-          ? 'Pretty-printed for reading; Raw shows the recorded text.'
-          : 'Raw: the recorded text.'}
+        {SENTENCE[view]}
       </span>
-      <button
-        type="button"
-        aria-pressed={view === 'pretty'}
-        onClick={() => onChange('pretty')}
-      >
-        Pretty
-      </button>
-      <button
-        type="button"
-        aria-pressed={view === 'raw'}
-        onClick={() => onChange('raw')}
-      >
-        Raw
-      </button>
+      {buttons.map(([value, name]) => (
+        <button
+          key={value}
+          type="button"
+          aria-pressed={view === value}
+          onClick={() => onChange(value)}
+        >
+          {name}
+        </button>
+      ))}
     </div>
   );
   return controls ? createPortal(label, controls) : label;
@@ -216,11 +274,13 @@ function MonacoBody({
   text,
   language,
   loadedChars,
+  hidden = false,
 }: {
   testId: string;
   text: string;
   language: string;
   loadedChars: number;
+  hidden?: boolean;
 }) {
   const host = useRef<HTMLDivElement>(null);
   // The model is set by the effect below, which runs after the editor's own effect on every mount, StrictMode's
@@ -237,6 +297,7 @@ function MonacoBody({
       className="body-editor"
       data-testid={testId}
       data-loaded-chars={loadedChars}
+      hidden={hidden}
     />
   );
 }
@@ -257,18 +318,20 @@ function PagedBodyText({
   file,
   kind,
   controls,
+  preview,
 }: {
   testId: string;
   file: StoredFile;
   kind: BodyKind;
   controls: HTMLElement | null;
+  preview: boolean;
 }) {
-  // Decoded pages, kept so a switch between Pretty and Raw can rebuild the model from them.
+  // Decoded pages, kept so a switch between Pretty and Raw can rebuild the model from them, and Preview can show them.
   const pages = useRef<string[]>([]);
   const [loadedChars, setLoadedChars] = useState(0);
   const [bom, setBom] = useState(false);
-  const [view, setViewState] = useState<View>('pretty');
-  const viewRef = useRef<View>('pretty');
+  const [view, setViewState] = useState<View>(defaultView(kind));
+  const viewRef = useRef<View>(defaultView(kind));
   const [error, setError] = useState<string | null>(null);
   const [reading, setReading] = useState(false);
   const [loaded, setLoaded] = useState(0);
@@ -321,8 +384,12 @@ function PagedBodyText({
   // A click handler: an error here reaches no error boundary, so it is shown in the body area like a failed read
   // (code review, finding 2).
   const setView = (next: View) => {
+    const previous = viewRef.current;
     viewRef.current = next;
     setViewState(next);
+    // Preview leaves the editor's model as it is: pages read meanwhile are still appended to it, so Code is current on
+    // return, and an HTML body has no formatter to rebuild with.
+    if (next === 'preview' || previous === 'preview') return;
     if (!editor.current) return;
     try {
       rebuild(editor.current, next);
@@ -381,6 +448,19 @@ function PagedBodyText({
   }, [readNext]);
 
   const remaining = file.length - loaded;
+  const previewShown = preview && view === 'preview';
+  // The pages read so far, joined for the frame up to PREVIEW_MAX_CHARS; each page read renders it again. Only while
+  // Preview is shown. `pages` is a ref, so loadedChars, which changes with every page read, is the dependency that
+  // re-joins it. A failure here stays in the preview area: thrown during render, it would reach BodyBoundary and take
+  // Code with it (code review 2).
+  const previewed = useMemo(() => {
+    if (!previewShown || loadedChars < 0) return null;
+    try {
+      return previewPages(pages.current);
+    } catch (caught) {
+      return { error: errorText(caught) };
+    }
+  }, [previewShown, loadedChars]);
   return (
     <div>
       <BodyViewLabel
@@ -389,14 +469,40 @@ function PagedBodyText({
         view={view}
         onChange={setView}
         controls={controls}
+        preview={preview}
       />
       <BomNote testId={testId} bom={bom} />
+      {/* The editor's host stays mounted, hidden, while Preview is shown: the editor is created once for this host
+          (useBodyEditor), and a host removed and added again would leave Code blank. */}
       <div
         ref={host}
         className="body-editor"
         data-testid={testId}
         data-loaded-chars={loadedChars}
+        hidden={previewShown}
       />
+      {previewed && 'error' in previewed ? (
+        <p data-testid={`${testId}-error`} className="error">
+          Could not show the preview: {previewed.error}
+        </p>
+      ) : null}
+      {previewed && 'text' in previewed ? (
+        <>
+          <PreviewFrame testId={testId} text={previewed.text} />
+          {previewed.capped ? (
+            <p data-testid={`${testId}-preview-capped`} className="body-note">
+              Preview shows the first {sizeText(PREVIEW_MAX_CHARS)} of the page;
+              Code shows the rest.
+            </p>
+          ) : remaining > 0 ? (
+            <p data-testid={`${testId}-preview-partial`} className="body-note">
+              Preview of the first {sizeText(loaded)} of {sizeText(file.length)}
+              . Load more renders the preview again with more of the page, from
+              the top.
+            </p>
+          ) : null}
+        </>
+      ) : null}
       {error ? (
         <p data-testid={`${testId}-error`} className="error">
           {error}

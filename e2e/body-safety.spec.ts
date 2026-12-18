@@ -2,7 +2,11 @@
 // served with the CSP header, and only a real browser shows whether markup in a body executes, so this runs on the
 // built app. The console is recorded too, and CSP violations separately, because the console does not report them
 // (support.ts, recordCspViolations).
-import { expect, test } from '@playwright/test';
+//
+// An HTML response is also shown rendered, in Preview: an <iframe sandbox=""> fed by srcdoc (ADR 0005). The top
+// window's flag and CSP recorder cannot see inside that frame (html-response-preview, spike-inert-frame.md), so
+// Preview is observed through the frame itself, the pages open, the requests made, and the console by location.
+import { type Frame, expect, test } from '@playwright/test';
 import {
   type CaptureServer,
   startCaptureServer,
@@ -21,7 +25,8 @@ import {
 
 let capture: CaptureServer;
 let testApp: TestApp;
-let consoleErrors: string[] = [];
+// Each error with the URL of the document or resource it is reported for (ConsoleMessage.location()).
+let consoleErrors: { text: string; url: string }[] = [];
 
 // Each part sets a page-level flag if it ever runs.
 const MARKUP = [
@@ -32,16 +37,37 @@ const MARKUP = [
 ].join('');
 const URL_IN_BODY = 'https://example.com/from-a-body';
 
+// Rendered in Preview: a link and two remote loads, all to the capture server, a different origin from the app. The
+// link's tab, opened by Cmd+click, loads from the capture server, so the run stays offline.
+const htmlBody = (remote: string) =>
+  [
+    `<html><head><link rel="stylesheet" href="${remote}/remote-css"></head><body>${MARKUP}`,
+    URL_IN_BODY,
+    `<img src="${remote}/remote-img">`,
+    `<a id="follow" href="${remote}/clicked">follow-me</a>`,
+    `</body></html>`,
+  ].join('\n');
+
+type View = 'Pretty' | 'Raw' | 'Code' | 'Preview';
+
 // The URL sits on a line of its own in each view, so a wrapped line never splits the text clicked.
-const bodies: [type: string, body: string, hasSwitch: boolean][] = [
-  ['text/html', `<html><body>${MARKUP}\n${URL_IN_BODY}\n</body></html>`, false],
-  ['application/xml', `<r>${MARKUP}<u>\n${URL_IN_BODY}\n</u></r>`, true],
+const bodies: [
+  type: string,
+  body: (remote: string) => string,
+  views: View[],
+][] = [
+  ['text/html', htmlBody, ['Code', 'Preview']],
+  [
+    'application/xml',
+    () => `<r>${MARKUP}<u>\n${URL_IN_BODY}\n</u></r>`,
+    ['Pretty', 'Raw'],
+  ],
   [
     'application/json',
-    JSON.stringify({ url: URL_IN_BODY, html: MARKUP }),
-    true,
+    () => JSON.stringify({ url: URL_IN_BODY, html: MARKUP }),
+    ['Pretty', 'Raw'],
   ],
-  ['text/plain', `${MARKUP}\n${URL_IN_BODY}\n`, false],
+  ['text/plain', () => `${MARKUP}\n${URL_IN_BODY}\n`, []],
 ];
 
 test.beforeAll(async () => {
@@ -52,10 +78,12 @@ test.beforeAll(async () => {
       message.type() === 'error' ||
       message.text().includes('Content Security Policy')
     ) {
-      consoleErrors.push(message.text());
+      consoleErrors.push({ text: message.text(), url: message.location().url });
     }
   });
-  testApp.window.on('pageerror', (error) => consoleErrors.push(error.message));
+  testApp.window.on('pageerror', (error) =>
+    consoleErrors.push({ text: error.message, url: '' }),
+  );
   await expect(testApp.window.getByTestId('db-status')).toContainText(
     `up (${testApp.database})`,
     { timeout: 15_000 },
@@ -78,15 +106,31 @@ const flag = () =>
     () => (window as unknown as { __pwned?: string }).__pwned ?? null,
   );
 
-for (const [type, body, hasSwitch] of bodies) {
+// Reads the flag inside the sandboxed preview frame: its scripts are off, but Playwright's evaluate still runs there.
+const frameFlag = (frame: Frame) =>
+  frame.evaluate(
+    () => (window as unknown as { __pwned?: string }).__pwned ?? null,
+  );
+
+for (const [type, body, views] of bodies) {
   test(`a ${type} body holding markup shows as text, runs nothing and opens nothing`, async () => {
     const { app, window } = testApp;
     consoleErrors = [];
-    capture.respondWith({
-      status: 200,
-      headers: { 'Content-Type': type },
-      body: Buffer.from(body),
-    });
+    capture.requests.length = 0;
+    // The body for the call; the link's tab gets plain text, so nothing in that tab runs either.
+    capture.respondBy(({ url }) =>
+      url === '/markup'
+        ? {
+            status: 200,
+            headers: { 'Content-Type': type },
+            body: Buffer.from(body(capture.url)),
+          }
+        : {
+            status: 200,
+            headers: { 'Content-Type': 'text/plain' },
+            body: Buffer.from('clicked'),
+          },
+    );
     await showSidebarTab(window, 'History');
     const history = window.getByTestId('history').getByRole('listitem');
     const before = await history.count();
@@ -101,7 +145,11 @@ for (const [type, body, hasSwitch] of bodies) {
     const pageUrl = window.url();
     const pages = app.pages().length;
 
-    for (const view of hasSwitch ? (['Pretty', 'Raw'] as const) : [null]) {
+    for (const view of views.length > 0 ? views : [null]) {
+      if (view === 'Preview') {
+        await expectPreviewInert(pages, pageUrl);
+        continue;
+      }
       if (view) await showBodyView(result, 'response-body', view);
       // The markup is drawn as characters a reader can see. A long line wraps into several drawn lines, each
       // continuation indented, so the checks look for short pieces.
@@ -123,7 +171,82 @@ for (const [type, body, hasSwitch] of bodies) {
       expect(app.pages()).toHaveLength(pages);
       expect(window.url()).toBe(pageUrl);
     }
-    expect(consoleErrors).toEqual([]);
+    // Preview's frame logs an error for each blocked script and load (spike-inert-frame.md, surprise 1); those are
+    // reported for about:srcdoc. Every other error fails the test.
+    expect(consoleErrors.filter(({ url }) => url !== 'about:srcdoc')).toEqual(
+      [],
+    );
     await expectNoCspViolations(window);
   });
+}
+
+// T1.8 in Preview (ADR 0005), with Preview chosen here.
+async function expectPreviewInert(pages: number, pageUrl: string) {
+  const { app, window, origin } = testApp;
+  const result = window.getByTestId('result');
+  await showBodyView(result, 'response-body', 'Preview');
+  const element = result.getByTestId('response-body-preview');
+  const preview = result.frameLocator('[data-testid="response-body-preview"]');
+  await expect(preview.getByText('follow-me')).toBeVisible();
+  const frame = await (await element.elementHandle())?.contentFrame();
+  if (!frame) throw new Error('the preview frame has no document');
+  expect(frame.url()).toBe('about:srcdoc');
+
+  // Script: neither the frame's window nor the app's gets the flag.
+  expect(await frameFlag(frame)).toBeNull();
+  expect(await flag()).toBeNull();
+
+  // A plain click opens nothing and navigates nothing: <base target="_blank"> makes it a popup, which the
+  // sandbox blocks.
+  await preview.locator('#follow').click();
+  await settle(window);
+  expect(app.pages()).toHaveLength(pages);
+  expect(window.url()).toBe(pageUrl);
+  // The preview still shows the body. A navigated frame shows an error page; frame.url() alone did not report that
+  // (progress.md, Phase 4 red run 2).
+  await expect(preview.getByText('follow-me')).toBeVisible({ timeout: 2_000 });
+  expect(frame.url()).toBe('about:srcdoc');
+
+  // Cmd+click opens the link in a new tab, as the user's own act (ADR 0005); that tab has no handle on the app's.
+  const opened = app.waitForEvent('page');
+  await preview.locator('#follow').click({ modifiers: ['Meta'] });
+  const tab = await opened;
+  try {
+    await tab.waitForLoadState();
+    expect(tab.url()).toBe(`${capture.url}/clicked`);
+    expect(await tab.evaluate(() => window.opener === null)).toBe(true);
+    expect(app.pages()).toHaveLength(pages + 1);
+  } finally {
+    await tab.close();
+  }
+  await settle(window);
+  expect(app.pages()).toHaveLength(pages);
+  expect(window.url()).toBe(pageUrl);
+  await expect(preview.getByText('follow-me')).toBeVisible({ timeout: 2_000 });
+  expect(frame.url()).toBe('about:srcdoc');
+  expect(await frameFlag(frame)).toBeNull();
+  expect(await flag()).toBeNull();
+
+  // Remote loads: the frame inherits the CSP, so neither reached the capture server. (The Cmd+click tab's own
+  // requests, its page and /favicon.ico, are the tab's, not the frame's.)
+  expect(
+    capture.requests
+      .map(({ url }) => url)
+      .filter((url) => url === '/remote-css' || url === '/remote-img'),
+  ).toEqual([]);
+
+  // The body's relative <img src="x"> resolves against the app's URL. The page's CSP admits it (img-src 'self'); the
+  // frame's own policy (preview-document.ts) blocks it before any request, so nothing from the frame reaches the
+  // app's server for an image or stylesheet. A request refused by the server would log an error at its URL instead.
+  await expect
+    .poll(() =>
+      consoleErrors.some(
+        ({ url, text }) =>
+          url === 'about:srcdoc' &&
+          text.includes(`'${origin}/x'`) &&
+          text.includes('img-src data:'),
+      ),
+    )
+    .toBe(true);
+  expect(consoleErrors.filter(({ url }) => url.startsWith(origin))).toEqual([]);
 }
